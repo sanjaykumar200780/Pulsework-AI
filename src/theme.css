@@ -1,0 +1,135 @@
+/* PulseWork AI theme - colors, fonts and sizes from the Stitch design */
+@theme {
+  --color-deep-teal: #0F3D3E;
+  --color-on-deep-teal: #FFFFFF;
+  --color-bright-teal: #14B8A6;
+  --color-on-bright-teal: #00201C;
+  --color-mint: #5EEAD4;
+  --color-on-mint: #00201B;
+  --color-mint-tint: #B2FFF5;
+  --color-on-mint-tint: #003733;
+  --color-teal-tint: #E8F3F0;
+  --color-on-teal-tint: #0F3D3E;
+  --color-text-slate: #0F172A;
+  --color-text-muted: #64748B;
+  --color-outline: #CBD5E1;
+  --color-outline-subtle: #D9E5E2;
+  --color-light-primary: #0F766E;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #CCF9FA;
+  --color-light-on-primary-container: #0F3D3E;
+  --color-light-surface: #F8FAFC;
+  --color-light-on-surface: #0F172A;
+  --color-light-surface-card: #FFFFFF;
+  --color-light-on-surface-card: #0F172A;
+  --color-light-surface-subtle: #EFF1F3;
+  --color-light-on-surface-subtle: #0F172A;
+  --color-light-error: #DC2626;
+  --color-light-on-error: #FFFFFF;
+  --color-dark-primary: #5EEAD4;
+  --color-dark-on-primary: #00201B;
+  --color-dark-primary-container: #00504A;
+  --color-dark-on-primary-container: #B2FFF5;
+  --color-dark-surface: #0F3D3E;
+  --color-dark-on-surface: #FFFFFF;
+  --color-dark-surface-card: #131D1C;
+  --color-dark-on-surface-card: #F8FAFC;
+  --color-dark-surface-subtle: #053637;
+  --color-dark-on-surface-subtle: #E8F3F0;
+  --color-dark-error: #FF544A;
+  --color-dark-on-error: #410002;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-full: 9999px;
+
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section-sm: 48px;
+  --spacing-section-lg: 80px;
+  --spacing-page-margin: 24px;
+
+  --font-display: "Plus Jakarta Sans", sans-serif;
+  --font-headline: "Plus Jakarta Sans", sans-serif;
+  --font-title: "Instrument Sans", sans-serif;
+  --font-body: "Instrument Sans", sans-serif;
+  --font-label: "Instrument Sans", sans-serif;
+
+  --text-display-lg: 56px;
+  --text-display-lg--line-height: 62px;
+  --text-display-lg--letter-spacing: -1.2px;
+  --text-display-lg--font-weight: 800;
+  --text-display-lg-mobile: 32px;
+  --text-display-lg-mobile--line-height: 38px;
+  --text-display-lg-mobile--letter-spacing: -0.6px;
+  --text-display-lg-mobile--font-weight: 800;
+  --text-headline-lg: 36px;
+  --text-headline-lg--line-height: 44px;
+  --text-headline-lg--letter-spacing: -0.6px;
+  --text-headline-lg--font-weight: 700;
+  --text-headline-lg-mobile: 28px;
+  --text-headline-lg-mobile--line-height: 34px;
+  --text-headline-lg-mobile--letter-spacing: -0.4px;
+  --text-headline-lg-mobile--font-weight: 700;
+  --text-headline-md: 24px;
+  --text-headline-md--line-height: 32px;
+  --text-headline-md--letter-spacing: -0.3px;
+  --text-headline-md--font-weight: 700;
+  --text-title-lg: 20px;
+  --text-title-lg--line-height: 28px;
+  --text-title-lg--letter-spacing: -0.2px;
+  --text-title-lg--font-weight: 600;
+  --text-title-md: 16px;
+  --text-title-md--line-height: 24px;
+  --text-title-md--letter-spacing: 0px;
+  --text-title-md--font-weight: 600;
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 28px;
+  --text-body-lg--letter-spacing: 0px;
+  --text-body-lg--font-weight: 400;
+  --text-body-md: 15px;
+  --text-body-md--line-height: 24px;
+  --text-body-md--letter-spacing: 0px;
+  --text-body-md--font-weight: 400;
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 20px;
+  --text-body-sm--letter-spacing: 0px;
+  --text-body-sm--font-weight: 400;
+  --text-label-lg: 15px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0px;
+  --text-label-lg--font-weight: 600;
+  --text-label-md: 13px;
+  --text-label-md--line-height: 18px;
+  --text-label-md--letter-spacing: 0.2px;
+  --text-label-md--font-weight: 600;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.4px;
+  --text-label-sm--font-weight: 500;
+
+  --ease-card-lift: cubic-bezier(0.2, 0, 0, 1);
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Makes the Google "Material Symbols" icons display correctly */
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+html {
+  scroll-behavior: smooth;
+}
