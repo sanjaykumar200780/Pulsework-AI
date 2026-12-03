@@ -1,26 +1,42 @@
-# React + Vite
+# Workfold frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Responsive React/Vite workspace for the PulseWork API. The UI follows the supplied Stitch Workfold design system: warm paper surfaces, forest-green controls, and a small coral accent. It does not expose Cloudinary or AI credentials.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Use Node.js 22 or newer and run `npm install`.
+2. Copy `.env.example` to `.env` and set `VITE_API_URL` if the API is not at `http://localhost:5000/api`.
+3. Run `npm run dev`, then open the Vite URL (normally `http://localhost:5173`).
+4. Run `npm run lint` and `npm run build` to validate the frontend.
 
-## React Compiler
+Browser requests include credentials and send `x-csrf-token` when a readable `csrfToken` cookie is present. The API described in `PulseWork-Ai-Backend/README.md` currently uses a bearer token in its login/register JSON response instead. The frontend keeps that bearer token in memory only; it is never written to localStorage or sessionStorage.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Supported API routes
 
-## Expanding the ESLint configuration
+The client uses only the backend's documented routes:
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+| Method | Route | Frontend feature |
+|---|---|---|
+| POST | `/auth/register`, `/auth/login` | Account creation and sign-in |
+| GET | `/auth/me` | Attempt session restoration |
+| GET, POST | `/tasks` | List and create tasks |
+| GET | `/tasks/stats` | Dashboard counts |
+| PATCH, DELETE | `/tasks/:id` | Edit, status update, and delete |
+| GET | `/employees` | Employee directory and task assignment options |
+| POST, PATCH, DELETE | `/employees`, `/employees/:id` | Admin employee profile management |
+| GET | `/admin/users` | Admin user list |
+| PATCH | `/admin/users/:id/role` | Set a login role to `user` or `admin` |
+| GET, POST | `/uploads` | List and upload files |
+| GET | `/uploads/:id/download` | Authenticated download proxy |
+| DELETE | `/uploads/:id` | Delete an upload |
 
-## Run with the backend
+Task fields and enum values match the backend validators (`title`, `description`, `assignedTo`, `priority`, `status`, and `dueDate`). Statuses are `To Do`, `In Progress`, and `Done`.
 
-1. Install frontend dependencies with `npm install`.
-2. Start MongoDB and the backend using the instructions in [`PulseWork-Ai-Backend/README.md`](../PulseWork-Ai-Backend/README.md).
-3. Start this app with `npm run dev` (Vite defaults to `http://localhost:5173`).
+## Known backend/API gaps
 
-The frontend calls `http://localhost:5000/api` by default. To use another backend, set `VITE_API_URL` to its API base URL, including `/api`, then restart Vite. The backend's `CORS_ORIGINS` must include the frontend origin.
+- The documented backend returns a bearer JWT in JSON, has no logout route, and does not issue the `token`/`csrfToken` cookies requested by the frontend requirements. The UI keeps the bearer token in memory and attempts `GET /auth/me` at startup, but a page reload cannot restore the session until the backend supports secure cookie authentication. Signing out clears the in-memory token.
+- There are no AI or notification routes in the documented API. The planner explains that generation is unavailable, and the dashboard labels notifications unavailable; the frontend does not guess endpoint names or fabricate generated content.
+- Employee routes only support name, email, department, and title. They do not expose active state or linked user accounts. The employee editor reflects this, and task assignment uses the employee ID accepted by the current task schema.
+- The backend currently permits employee deletion and does not document a history-aware deactivation flow. The UI warns before deletion rather than presenting it as deactivation.
 
-Registration and login use the backend auth routes. Authenticated task, employee, admin, and file requests include the returned JWT, which is stored in browser local storage.
+The frontend does not confirm MongoDB, Cloudinary, or Gemini connectivity; those integrations must be validated against locally configured backend services.

@@ -1,32 +1,28 @@
-require("dotenv").config();
-
-const mongoose = require("mongoose");
-const User = require("../model/User");
+import mongoose from "mongoose";
+import User from "../model/User.js";
+import { connectDB } from "../config/dbConfig.js";
 
 const [email, role] = process.argv.slice(2);
-
-async function setUserRole() {
-  if (!email || !["user", "admin"].includes(role)) {
-    throw new Error("Usage: npm run user:set-role -- <email> <user|admin>");
-  }
-
-  const uri = process.env.MONGODB_URI || process.env.MONGO_URI || "mongodb://127.0.0.1:27017/pulsework";
-
-  await mongoose.connect(uri);
+if (!email || !["user", "admin"].includes(role)) {
+  console.error("Usage: npm run user:set-role -- <email> <user|admin>");
+  process.exitCode = 1;
+} else {
   try {
-    const user = await User.findOneAndUpdate(
-      { email: email.toLowerCase() },
-      { role },
-      { new: true, runValidators: true }
-    ).select("name email role");
-    if (!user) throw new Error(`No account found for ${email}`);
-    console.log(`Updated ${user.email} role to ${user.role}`);
+    await connectDB();
+    const user = await User.findOne({ email: email.toLowerCase().trim() });
+    if (!user) throw new Error("User not found");
+    if (user.status !== "active" && role === "admin") throw new Error("Enable the user before granting administrator access");
+    if (user.role === "admin" && role === "user") {
+      const activeAdmins = await User.countDocuments({ role: "admin", status: "active" });
+      if (activeAdmins <= 1) throw new Error("The last active administrator cannot be demoted");
+    }
+    user.role = role;
+    await user.save();
+    console.info("User role updated");
+  } catch (error) {
+    console.error("Could not update user role", { name: error.name });
+    process.exitCode = 1;
   } finally {
     await mongoose.disconnect();
   }
 }
-
-setUserRole().catch((error) => {
-  console.error("Role update failed:", error.message);
-  process.exitCode = 1;
-});

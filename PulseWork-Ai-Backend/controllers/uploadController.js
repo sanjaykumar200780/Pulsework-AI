@@ -1,72 +1,70 @@
-const File = require("../model/File");
-const { cloudinary, isCloudinaryConfigured } = require("../config/cloudinaryConfig");
+import { Readable } from "node:stream";
+import * as defaultStorage from "../services/cloudinaryStorage.js";
 
-const listFiles = async (req, res) => {
-  const files = await File.find({ uploadedBy: req.user.id })
-    .select("-publicId -__v")
-    .sort({ createdAt: -1 });
-  res.json(files);
-};
+function publicFile(file) {
+  return {
+    id: String(file._id),
+    filename: file.filename,
+    mimeType: file.mimeType,
+    bytes: file.bytes,
+    createdAt: file.createdAt,
+  };
+}
 
-const uploadFile = async (req, res) => {
-  if (!req.file) return res.status(400).json({ message: "Choose a file to upload" });
-  if (!isCloudinaryConfigured()) {
-    return res.status(503).json({ message: "File uploads are not configured on this server" });
-  }
+function storage(req) {
+  return req.app.locals.services?.cloudinaryStorage || defaultStorage;
+}
 
-  const result = await new Promise((resolve, reject) => {
-    const stream = cloudinary.uploader.upload_stream(
-      { folder: "pulsework", resource_type: "auto" },
-      (error, uploaded) => (error ? reject(error) : resolve(uploaded))
-    );
-    stream.end(req.file.buffer);
+export async function listFiles(req, res) {
+  const { File } = req.app.locals.models;
+  const files = await File.find({ uploadedBy: req.user._id }).sort({ createdAt: -1 }).lean();
+  return res.json({ files: files.map(publicFile) });
+}
+
+export async function uploadFile(req, res) {
+  const { File } = req.app.locals.models;
+  const stored = await storage(req).uploadBuffer(req.file.buffer, {
+    filename: req.file.originalname,
+    mimeType: req.file.detectedMime,
   });
-
   let file;
   try {
     file = await File.create({
       filename: req.file.originalname,
-      publicId: result.public_id,
-      url: result.secure_url,
-      resourceType: result.resource_type,
-      bytes: result.bytes,
-      uploadedBy: req.user.id,
+      mimeType: req.file.detectedMime,
+      bytes: stored.bytes || req.file.size,
+      cloudinaryId: stored.cloudinaryId,
+      secureUrl: stored.secureUrl,
+      resourceType: stored.resourceType,
+      uploadedBy: req.user._id,
     });
   } catch (error) {
-    await cloudinary.uploader
-      .destroy(result.public_id, { resource_type: result.resource_type })
-      .catch((cleanupError) => {
-        console.error("Could not remove unreferenced Cloudinary upload:", cleanupError.message);
-      });
+    await storage(req).deleteStoredFile(stored.cloudinaryId, stored.resourceType)
+      .catch(() => console.error("Could not clean up unreferenced uploaded file"));
     throw error;
   }
+  return res.status(201).json({ file: publicFile(file) });
+}
 
-  res.status(201).json(file);
-};
-
-const downloadFile = async (req, res) => {
-  const file = await File.findOne({ _id: req.params.id, uploadedBy: req.user.id });
+export async function downloadFile(req, res) {
+  const { File } = req.app.locals.models;
+  const file = await File.findOne({ _id: req.params.id, uploadedBy: req.user._id })
+    .select("+secureUrl");
   if (!file) return res.status(404).json({ message: "File not found" });
-
-  const response = await fetch(file.url);
-  if (!response.ok) {
-    return res.status(502).json({ message: "Unable to retrieve the stored file" });
-  }
-  res.setHeader("Content-Type", response.headers.get("content-type") || "application/octet-stream");
+  const response = await storage(req).fetchStoredFile(file.secureUrl);
+  res.setHeader("Content-Type", file.mimeType);
+  res.setHeader("Content-Length", String(file.bytes));
   res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
-  res.send(Buffer.from(await response.arrayBuffer()));
-};
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  return Readable.fromWeb(response.body).pipe(res);
+}
 
-const deleteFile = async (req, res) => {
-  const file = await File.findOne({ _id: req.params.id, uploadedBy: req.user.id });
+export async function deleteFile(req, res) {
+  const { File } = req.app.locals.models;
+  const file = await File.findOne({ _id: req.params.id, uploadedBy: req.user._id })
+    .select("+cloudinaryId +resourceType");
   if (!file) return res.status(404).json({ message: "File not found" });
-  if (!isCloudinaryConfigured()) {
-    return res.status(503).json({ message: "File storage is not configured on this server" });
-  }
-
-  await cloudinary.uploader.destroy(file.publicId, { resource_type: file.resourceType });
+  await storage(req).deleteStoredFile(file.cloudinaryId, file.resourceType);
   await file.deleteOne();
-  res.json({ message: "File deleted" });
-};
-
-module.exports = { listFiles, uploadFile, downloadFile, deleteFile };
+  return res.json({ message: "File deleted" });
+}

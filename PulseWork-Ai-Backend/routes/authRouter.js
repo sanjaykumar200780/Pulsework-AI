@@ -1,13 +1,24 @@
-const express = require("express");
-const { register, login, getMe } = require("../controllers/authController");
-const validate = require("../middleware/validateMiddleware");
-const protect = require("../middleware/authMiddleware");
-const { registerSchema, loginSchema } = require("../validators/authValidator");
+import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import { csrfProtect } from "../middleware/csrfProtect.js";
+import authenticate from "../middleware/authMiddleware.js";
+import validate from "../middleware/validate.js";
+import { loginSchema, registerSchema } from "../validators/schemas.js";
+import { getCsrfToken, getCurrentUser, login, logout, register } from "../controllers/authController.js";
 
-const router = express.Router();
+const authRouter = Router();
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: () => process.env.NODE_ENV === "test" ? 100 : 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many authentication attempts; try again later" },
+});
 
-router.post("/register", validate(registerSchema), register);
-router.post("/login", validate(loginSchema), login);
-router.get("/me", protect, getMe);
+authRouter.get("/csrf", getCsrfToken);
+authRouter.post("/register", authLimiter, csrfProtect, validate(registerSchema), register);
+authRouter.post("/login", authLimiter, csrfProtect, validate(loginSchema), login);
+authRouter.post("/logout", authenticate, csrfProtect, logout);
+authRouter.get("/me", authenticate, getCurrentUser);
 
-module.exports = router;
+export default authRouter;

@@ -1,21 +1,17 @@
-const express = require("express");
-const {
-  listEmployees,
-  createEmployee,
-  updateEmployee,
-  deleteEmployee,
-} = require("../controllers/employeeController");
-const protect = require("../middleware/authMiddleware");
-const requireAdmin = require("../middleware/requireAdmin");
-const validate = require("../middleware/validateMiddleware");
-const { employeeSchema } = require("../validators/employeeValidator");
+import { Router } from "express";
+import authenticate from "../middleware/authMiddleware.js";
+import authorize from "../middleware/authorize.js";
+import validate from "../middleware/validate.js";
+import { employeeSchema, employeeUpdateSchema, objectId } from "../validators/schemas.js";
+import { createEmployee, deleteEmployee, listEmployees, updateEmployee } from "../controllers/employeeController.js";
+import { z } from "zod";
 
-const router = express.Router();
+const idParams = z.object({ params: z.object({ id: objectId }) });
+const employeeRouter = Router();
+employeeRouter.use(authenticate);
+employeeRouter.get("/", authorize("employees:read"), listEmployees);
+employeeRouter.post("/", authorize("employees:manage"), validate(employeeSchema), createEmployee);
+employeeRouter.patch("/:id", authorize("employees:manage"), validate(employeeUpdateSchema), updateEmployee);
+employeeRouter.delete("/:id", authorize("employees:manage"), validate(idParams), deleteEmployee);
 
-router.use(protect);
-router.get("/", listEmployees);
-router.post("/", requireAdmin, validate(employeeSchema), createEmployee);
-router.patch("/:id", requireAdmin, validate(employeeSchema.partial()), updateEmployee);
-router.delete("/:id", requireAdmin, deleteEmployee);
-
-module.exports = router;
+export default employeeRouter;

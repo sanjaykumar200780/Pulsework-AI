@@ -1,23 +1,18 @@
-const express = require("express");
-const {
-  createTask,
-  getTasks,
-  updateTask,
-  deleteTask,
-  getStats,
-} = require("../controllers/taskController");
-const validate = require("../middleware/validateMiddleware");
-const protect = require("../middleware/authMiddleware");
-const { createTaskSchema, updateTaskSchema } = require("../validators/taskValidator");
+import { Router } from "express";
+import { z } from "zod";
+import authenticate from "../middleware/authMiddleware.js";
+import authorize from "../middleware/authorize.js";
+import validate from "../middleware/validate.js";
+import { objectId, taskCreateSchema, taskUpdateSchema } from "../validators/schemas.js";
+import { createTask, deleteTask, getStats, listTasks, updateTask } from "../controllers/taskController.js";
 
-const router = express.Router();
+const idParams = z.object({ params: z.object({ id: objectId }) });
+const taskRouter = Router();
+taskRouter.use(authenticate, authorize("tasks:read"));
+taskRouter.get("/stats", getStats);
+taskRouter.get("/", listTasks);
+taskRouter.post("/", authorize("tasks:create"), validate(taskCreateSchema), createTask);
+taskRouter.patch("/:id", validate(taskUpdateSchema), updateTask);
+taskRouter.delete("/:id", validate(idParams), deleteTask);
 
-router.use(protect); // every task route needs a logged-in user
-
-router.get("/stats", getStats); // keep this above "/:id"
-router.get("/", getTasks);
-router.post("/", validate(createTaskSchema), createTask);
-router.patch("/:id", validate(updateTaskSchema), updateTask);
-router.delete("/:id", deleteTask);
-
-module.exports = router;
+export default taskRouter;

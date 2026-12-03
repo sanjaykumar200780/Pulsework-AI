@@ -1,28 +1,32 @@
-const User = require("../model/User");
+export async function listUsers(req, res) {
+  const { User } = req.app.locals.models;
+  const users = await User.find().select("name email role status createdAt").sort({ createdAt: -1 }).lean();
+  return res.json({ users });
+}
 
-const listUsers = async (req, res) => {
-  const users = await User.find().select("name email role createdAt").sort({ createdAt: -1 });
-  res.json(users);
-};
-
-const updateUserRole = async (req, res) => {
-  if (req.params.id === req.user.id && req.body.role !== "admin") {
-    return res.status(400).json({ message: "You cannot remove your own administrator role" });
+export async function updateUser(req, res) {
+  const { User } = req.app.locals.models;
+  const { id } = req.validated.params;
+  const changes = req.validated.body;
+  const target = await User.findById(id);
+  if (!target) return res.status(404).json({ message: "User not found" });
+  if (String(target._id) === String(req.user._id) && (changes.role === "user" || changes.status === "disabled")) {
+    return res.status(400).json({ message: "You cannot demote or disable your own account" });
   }
-
-  const user = await User.findById(req.params.id);
-  if (!user) return res.status(404).json({ message: "User not found" });
-
-  if (user.role === "admin" && req.body.role !== "admin") {
-    const adminCount = await User.countDocuments({ role: "admin" });
-    if (adminCount <= 1) {
-      return res.status(400).json({ message: "The last administrator cannot be demoted" });
-    }
+  if (target.role === "admin" && target.status === "active"
+    && (changes.role === "user" || changes.status === "disabled")) {
+    const activeAdmins = await User.countDocuments({ role: "admin", status: "active" });
+    if (activeAdmins <= 1) return res.status(400).json({ message: "The last active administrator cannot be demoted or disabled" });
   }
-
-  user.role = req.body.role;
-  await user.save();
-  res.json({ id: user._id, name: user.name, email: user.email, role: user.role });
-};
-
-module.exports = { listUsers, updateUserRole };
+  Object.assign(target, changes);
+  await target.save();
+  return res.json({
+    user: {
+      id: String(target._id),
+      name: target.name,
+      email: target.email,
+      role: target.role,
+      status: target.status,
+    },
+  });
+}

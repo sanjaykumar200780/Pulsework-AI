@@ -1,17 +1,16 @@
-const configuredOrigins = process.env.CORS_ORIGINS || process.env.CLIENT_URL;
-const allowedOrigins = configuredOrigins
-  ? configuredOrigins.split(",").map((origin) => origin.trim()).filter(Boolean)
-  : ["http://localhost:5173"];
+import cors from "cors";
+import { getConfig } from "./envConfig.js";
 
-const corsConfig = {
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-    return callback(new Error("Origin is not allowed by CORS"));
-  },
-  methods: ["GET", "POST", "PATCH", "PUT", "DELETE"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-};
-
-module.exports = corsConfig;
+export function createCorsConfig(origins = getConfig().corsOrigins) {
+  const allowedOrigins = new Set(origins);
+  return cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+      return callback(new Error("Origin is not allowed by CORS"));
+    },
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "x-csrf-token"],
+    maxAge: 600,
+  });
+}

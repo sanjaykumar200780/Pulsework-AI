@@ -1,28 +1,51 @@
-const Employee = require("../model/Employee");
+async function validateLinkedUser(User, userId) {
+  if (!userId) return null;
+  const user = await User.findOne({ _id: userId, status: "active" }).select("_id");
+  if (!user) return false;
+  return user;
+}
 
-const listEmployees = async (req, res) => {
-  const employees = await Employee.find().sort({ name: 1 });
-  res.json(employees);
-};
+export async function listEmployees(req, res) {
+  const { Employee } = req.app.locals.models;
+  const query = req.user.role === "admin" ? {} : { active: true };
+  const employees = await Employee.find(query).select("name email department title active user createdAt").sort({ name: 1 }).lean();
+  return res.json({ employees });
+}
 
-const createEmployee = async (req, res) => {
-  const employee = await Employee.create(req.body);
-  res.status(201).json(employee);
-};
+export async function createEmployee(req, res) {
+  const { Employee, User } = req.app.locals.models;
+  const body = req.validated.body;
+  if (body.user) {
+    const linkedUser = await validateLinkedUser(User, body.user);
+    if (!linkedUser) return res.status(400).json({ message: "Employee must link to an active user account" });
+  }
+  const employee = await Employee.create(body);
+  return res.status(201).json({ employee });
+}
 
-const updateEmployee = async (req, res) => {
-  const employee = await Employee.findByIdAndUpdate(req.params.id, req.body, {
-    new: true,
-    runValidators: true,
-  });
+export async function updateEmployee(req, res) {
+  const { Employee, User } = req.app.locals.models;
+  const employee = await Employee.findById(req.validated.params.id);
   if (!employee) return res.status(404).json({ message: "Employee not found" });
-  res.json(employee);
-};
+  const body = req.validated.body;
+  if (Object.hasOwn(body, "user") && body.user) {
+    const linkedUser = await validateLinkedUser(User, body.user);
+    if (!linkedUser) return res.status(400).json({ message: "Employee must link to an active user account" });
+  }
+  Object.assign(employee, body);
+  await employee.save();
+  return res.json({ employee });
+}
 
-const deleteEmployee = async (req, res) => {
-  const employee = await Employee.findByIdAndDelete(req.params.id);
+export async function deleteEmployee(req, res) {
+  const { Employee, Task, Team } = req.app.locals.models;
+  const id = req.validated.params.id;
+  const employee = await Employee.findById(id);
   if (!employee) return res.status(404).json({ message: "Employee not found" });
-  res.json({ message: "Employee deleted" });
-};
-
-module.exports = { listEmployees, createEmployee, updateEmployee, deleteEmployee };
+  if (await Task.exists({ assignedEmployee: id })) {
+    return res.status(409).json({ message: "Employee has task history; deactivate the profile instead" });
+  }
+  await Team.updateMany({ members: id }, { $pull: { members: id } });
+  await employee.deleteOne();
+  return res.json({ message: "Employee deleted" });
+}

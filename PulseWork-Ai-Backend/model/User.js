@@ -1,14 +1,11 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
-const userSchema = new mongoose.Schema(
-  {
-    name: { type: String, required: true, trim: true },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    role: { type: String, enum: ["user", "admin"], default: "user" },
-    // select:false = the password is never sent back unless we ask for it
-    password: { type: String, required: true, select: false },
-  },
-  { timestamps: true } // adds createdAt and updatedAt automatically
-);
+const userSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, minlength: 2, maxlength: 100 },
+  email: { type: String, required: true, lowercase: true, trim: true, unique: true, maxlength: 254 },
+  passwordHash: { type: String, required: true, select: false },
+  role: { type: String, enum: ["user", "admin"], default: "user", required: true },
+  status: { type: String, enum: ["active", "disabled"], default: "active", required: true },
+}, { timestamps: true });
 
-module.exports = mongoose.model("User", userSchema);
+export default mongoose.models.User || mongoose.model("User", userSchema);

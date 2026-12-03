@@ -1,20 +1,43 @@
-require("dotenv").config(); // loads the .env file first
+import { createServer } from "node:http";
+import mongoose from "mongoose";
+import app from "./app.js";
+import { connectDB } from "./config/dbConfig.js";
+import { validateEnvironment } from "./config/envConfig.js";
+import { generateDeadlineNotifications } from "./services/notifications.js";
 
-const app = require("./app");
-const connectDB = require("./config/dbConfig");
+async function start() {
+  const config = validateEnvironment();
+  await connectDB(config.mongodbUri);
+  const server = createServer(app);
+  server.listen(config.port, () => {
+    console.info(`API listening on port ${config.port}`);
+  });
 
-const PORT = process.env.PORT || 5000;
+  const processDeadlineNotifications = async () => {
+    try {
+      const summary = await generateDeadlineNotifications(app.locals.models);
+      if (summary.upcoming || summary.overdue) {
+        console.info(`Deadline notifications processed: ${summary.upcoming} upcoming, ${summary.overdue} overdue`);
+      }
+    } catch (error) {
+      console.error("Deadline notification job failed", { name: error.name });
+    }
+  };
+  void processDeadlineNotifications();
+  const notificationTimer = setInterval(processDeadlineNotifications, 60 * 60 * 1000);
+  notificationTimer.unref();
 
-const startServer = async () => {
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-    throw new Error("JWT_SECRET must be set to a random value of at least 32 characters");
-  }
+  const shutdown = () => {
+    clearInterval(notificationTimer);
+    server.close(async () => {
+      await mongoose.disconnect();
+    });
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
 
-  await connectDB();
-  app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
-};
-
-startServer().catch((error) => {
-  console.error("Backend startup failed:", error.message);
+start().catch((error) => {
+  console.error("Backend startup failed; verify configuration and database availability");
   process.exitCode = 1;
 });

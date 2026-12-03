@@ -1,14 +1,21 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
+import { DEFAULT_MONGODB_URI } from "./envConfig.js";
 
-const LOCAL_URI = "mongodb://127.0.0.1:27017/pulsework";
+export function databaseNameFromUri(uri) {
+  let parsed;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    throw new Error("MONGODB_URI must be a valid MongoDB connection URL");
+  }
+  const name = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
+  if (!name) throw new Error("MONGODB_URI must include a database name");
+  return name;
+}
 
-const connectDB = async () => {
-  const uri = process.env.MONGODB_URI || process.env.MONGO_URI || LOCAL_URI;
-
+export async function connectDB(uri = process.env.MONGODB_URI || DEFAULT_MONGODB_URI) {
+  databaseNameFromUri(uri);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
-  console.log(
-    `MongoDB connected: ${mongoose.connection.host}/${mongoose.connection.name}`
-  );
-};
-
-module.exports = connectDB;
+  console.info(`MongoDB connected: ${mongoose.connection.name}`);
+  return mongoose.connection;
+}

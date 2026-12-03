@@ -1,15 +1,13 @@
-const mongoose = require("mongoose");
+import mongoose from "mongoose";
 
-const fileSchema = new mongoose.Schema(
-  {
-    filename: { type: String, required: true, trim: true },
-    publicId: { type: String, required: true, unique: true },
-    url: { type: String, required: true },
-    resourceType: { type: String, required: true },
-    bytes: { type: Number, required: true },
-    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-  },
-  { timestamps: true }
-);
+const fileSchema = new mongoose.Schema({
+  filename: { type: String, required: true, maxlength: 255 },
+  mimeType: { type: String, required: true },
+  bytes: { type: Number, required: true, min: 1 },
+  cloudinaryId: { type: String, required: true, select: false },
+  secureUrl: { type: String, required: true, select: false },
+  resourceType: { type: String, required: true, select: false },
+  uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+}, { timestamps: true });
 
-module.exports = mongoose.model("File", fileSchema);
+export default mongoose.models.File || mongoose.model("File", fileSchema);

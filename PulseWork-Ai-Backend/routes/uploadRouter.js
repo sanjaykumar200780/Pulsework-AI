@@ -1,19 +1,18 @@
-const express = require("express");
-const {
-  listFiles,
-  uploadFile,
-  downloadFile,
-  deleteFile,
-} = require("../controllers/uploadController");
-const protect = require("../middleware/authMiddleware");
-const upload = require("../middleware/uploadMiddleware");
+import { Router } from "express";
+import { z } from "zod";
+import authenticate from "../middleware/authMiddleware.js";
+import authorize from "../middleware/authorize.js";
+import validate from "../middleware/validate.js";
+import { objectId } from "../validators/schemas.js";
+import { deleteFile, downloadFile, listFiles, uploadFile } from "../controllers/uploadController.js";
+import { receiveUpload, validateFileSignature } from "../middleware/uploadMiddleware.js";
 
-const router = express.Router();
+const idParams = z.object({ params: z.object({ id: objectId }) });
+const uploadRouter = Router();
+uploadRouter.use(authenticate, authorize("files:own"));
+uploadRouter.get("/", listFiles);
+uploadRouter.post("/", receiveUpload, validateFileSignature, uploadFile);
+uploadRouter.get("/:id/download", validate(idParams), downloadFile);
+uploadRouter.delete("/:id", validate(idParams), deleteFile);
 
-router.use(protect);
-router.get("/", listFiles);
-router.post("/", upload.single("file"), uploadFile);
-router.get("/:id/download", downloadFile);
-router.delete("/:id", deleteFile);
-
-module.exports = router;
+export default uploadRouter;

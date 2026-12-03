@@ -1,53 +1,44 @@
-import { useState } from "react";
-import Landing from "./pages/Landing";
-import Login from "./pages/Login";
-import Register from "./pages/Register";
-import Dashboard from "./pages/Dashboard";
-import TaskForm from "./pages/TaskForm";
-import Team from "./pages/Team";
-import Files from "./pages/Files";
-import AdminUsers from "./pages/AdminUsers";
-import { clearSession, getStoredUser } from "./lib/api";
+import { Navigate, Route, Routes } from "react-router-dom";
+import AppShell from "./components/AppShell.jsx";
+import { Loading } from "./components/Feedback.jsx";
+import { useAuth } from "./context/useAuth.js";
+import { LoginPage, RegisterPage } from "./pages/AuthPages.jsx";
+import DashboardPage from "./pages/DashboardPage.jsx";
+import { EmployeesPage, UsersPage } from "./pages/AdminPages.jsx";
+import FilesPage from "./pages/FilesPage.jsx";
+import PlannerPage from "./pages/PlannerPage.jsx";
+import TasksPage, { TaskEditorPage } from "./pages/TasksPage.jsx";
+
+function Protected({ children, admin = false }) {
+  const { user, checking } = useAuth();
+  if (checking) return <Loading />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (admin && user.role !== "admin") return <Navigate to="/access-denied" replace />;
+  return children;
+}
+
+function AccessDenied() {
+  return <main className="standalone-message"><span className="eyebrow">ACCESS DENIED</span><h1>This space is for admins.</h1><p>Your account doesn’t have permission to view this page.</p><a className="button button-primary" href="/">Back to overview</a></main>;
+}
 
 export default function App() {
-  // The current screen is kept local so deep links are not required.
-  const [user, setUser] = useState(getStoredUser);
-  const [page, setPage] = useState(() => getStoredUser() ? "dashboard" : "landing");
+  const { checking } = useAuth();
+  if (checking) return <Loading />;
 
-  // Every page gets this function. go("login") opens the login page.
-  const go = (name) => {
-    const needsLogin = ["dashboard", "task", "team", "files", "admin"].includes(name);
-    const nextPage = needsLogin && !user
-      ? "login"
-      : name === "admin" && user?.role !== "admin"
-        ? "dashboard"
-        : name;
-    setPage(nextPage);
-    window.scrollTo(0, 0);
-  };
-
-  const handleAuthenticated = (authenticatedUser) => {
-    setUser(authenticatedUser);
-    setPage("dashboard");
-    window.scrollTo(0, 0);
-  };
-
-  const handleLogout = () => {
-    clearSession();
-    setUser(null);
-    go("landing");
-  };
-
-  return (
-    <>
-      {page === "landing" && <Landing go={go} />}
-      {page === "login" && <Login go={go} onAuthenticated={handleAuthenticated} />}
-      {page === "register" && <Register go={go} onAuthenticated={handleAuthenticated} />}
-      {page === "dashboard" && <Dashboard go={go} user={user} onLogout={handleLogout} />}
-      {page === "task" && <TaskForm go={go} />}
-      {page === "team" && <Team go={go} user={user} />}
-      {page === "files" && <Files go={go} />}
-      {page === "admin" && user?.role === "admin" && <AdminUsers go={go} user={user} />}
-    </>
-  );
+  return <Routes>
+    <Route path="/login" element={<LoginPage />} />
+    <Route path="/register" element={<RegisterPage />} />
+    <Route element={<Protected><AppShell /></Protected>}>
+      <Route index element={<DashboardPage />} />
+      <Route path="tasks" element={<TasksPage />} />
+      <Route path="tasks/:taskId/edit" element={<TaskEditorPage />} />
+      <Route path="tasks/new" element={<TaskEditorPage />} />
+      <Route path="employees" element={<EmployeesPage />} />
+      <Route path="users" element={<Protected admin><UsersPage /></Protected>} />
+      <Route path="planner" element={<PlannerPage />} />
+      <Route path="files" element={<FilesPage />} />
+    </Route>
+    <Route path="/access-denied" element={<Protected><AccessDenied /></Protected>} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Routes>;
 }

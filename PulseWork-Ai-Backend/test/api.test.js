@@ -1,0 +1,393 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import mongoose from "mongoose";
+import request from "supertest";
+import { MongoMemoryServer } from "mongodb-memory-server";
+import { createApp } from "../app.js";
+import { connectDB } from "../config/dbConfig.js";
+import User from "../model/User.js";
+import Employee from "../model/Employee.js";
+import Task from "../model/Task.js";
+import File from "../model/File.js";
+import Notification from "../model/Notification.js";
+import { generateDeadlineNotifications } from "../services/notifications.js";
+
+process.env.NODE_ENV = "test";
+process.env.JWT_SECRET = "test-only-secret-that-is-long-enough-123456";
+process.env.BCRYPT_COST = "10";
+
+let mongo;
+let app;
+let storage;
+let aiProvider;
+
+before(async () => {
+  mongo = await MongoMemoryServer.create({ instance: { dbName: "pulsework_workforce_test" } });
+  const uri = mongo.getUri("pulsework_workforce_test");
+  assert.match(new URL(uri).pathname, /pulsework_workforce_test$/);
+  await connectDB(uri);
+  storage = {
+    uploadBuffer: async (buffer, metadata) => ({
+      cloudinaryId: `mock/${metadata.filename}`,
+      secureUrl: "https://private.example/file",
+      resourceType: metadata.mimeType.startsWith("image/") ? "image" : "raw",
+      bytes: buffer.length,
+    }),
+    deleteStoredFile: async () => {},
+    fetchStoredFile: async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
+  };
+  aiProvider = {
+    draftTaskDescription: async () => ({ description: "A validated task draft with enough detail." }),
+    planProject: async () => ({
+      title: "Workspace migration",
+      summary: "Move the existing workspace to the new service.",
+      tasks: [{
+        title: "Prepare migration checklist",
+        description: "List every dependency and migration step for the new workspace.",
+        status: "Pending",
+        priority: "Medium",
+      }],
+    }),
+  };
+  app = createApp({
+    services: {
+      cloudinaryStorage: storage,
+      aiProvider,
+      pdfParser: async () => ({ text: "Extracted syllabus milestone" }),
+    },
+  });
+});
+
+after(async () => {
+  await mongoose.connection.dropDatabase();
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+async function csrf(agent) {
+  const response = await agent.get("/api/auth/csrf").expect(200);
+  assert.ok(response.body.csrfToken);
+  return response.body.csrfToken;
+}
+
+async function register(agent, details = {}) {
+  const token = await csrf(agent);
+  return {
+    request: agent.post("/api/auth/register")
+      .set("x-csrf-token", token)
+      .send({
+        name: "Taylor Example",
+        email: `taylor-${Math.random()}@example.test`,
+        password: "A-safe-password-42",
+        ...details,
+      }),
+  };
+}
+
+async function registerAndSignIn(agent, details) {
+  const { request: registration } = await register(agent, details);
+  const response = await registration.expect(201);
+  return response.body.user;
+}
+
+function makePdf(text) {
+  const stream = `BT /F1 12 Tf 50 750 Td (${text.replace(/[\\()]/g, "\\$&")}) Tj ET\n`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}endstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const xrefOffset = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  pdf += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  return Buffer.from(pdf);
+}
+
+test("registration sets an HttpOnly token cookie and never returns a token in JSON", async () => {
+  const agent = request.agent(app);
+  const { request: registration } = await register(agent);
+  const response = await registration.expect(201);
+  assert.equal(response.body.user.role, "user");
+  assert.equal(Object.hasOwn(response.body, "token"), false);
+  const cookies = response.headers["set-cookie"];
+  assert.ok(cookies.some((value) => value.startsWith("token=") && /HttpOnly/i.test(value)));
+  assert.ok(cookies.some((value) => value.startsWith("csrfToken=") && !/HttpOnly/i.test(value)));
+  await agent.get("/api/auth/me").expect(200);
+  const csrfToken = await csrf(agent);
+  await agent.post("/api/auth/register")
+    .set("x-csrf-token", csrfToken)
+    .send({
+      name: "Long Password",
+      email: "long-password@example.test",
+      password: "é".repeat(37),
+    })
+    .expect(400);
+});
+
+test("logout clears the token cookie and protected requests reload the current account", async () => {
+  const agent = request.agent(app);
+  const user = await registerAndSignIn(agent);
+  await User.updateOne({ _id: user.id }, { role: "admin" });
+  await agent.get("/api/admin/users").expect(200);
+  await User.updateOne({ _id: user.id }, { status: "disabled" });
+  await agent.get("/api/auth/me").expect(401);
+
+  await User.updateOne({ _id: user.id }, { status: "active" });
+  const token = await csrf(agent);
+  const response = await agent.post("/api/auth/logout").set("x-csrf-token", token).expect(200);
+  assert.ok(response.headers["set-cookie"].some((value) => value.startsWith("token=") && /expires=/i.test(value)));
+  await agent.get("/api/auth/me").expect(401);
+});
+
+test("state-changing requests reject missing and mismatched CSRF tokens", async () => {
+  const agent = request.agent(app);
+  const token = await csrf(agent);
+  await agent.post("/api/auth/register")
+    .send({ name: "Taylor Example", email: "csrf@example.test", password: "A-safe-password-42" })
+    .expect(403);
+  await agent.post("/api/auth/register")
+    .set("x-csrf-token", `${token}wrong`)
+    .send({ name: "Taylor Example", email: "csrf@example.test", password: "A-safe-password-42" })
+    .expect(403);
+});
+
+test("CORS accepts configured local frontend origins and rejects unknown origins", async () => {
+  const allowed = await request(app).options("/api/auth/login")
+    .set("Origin", "http://127.0.0.1:5173")
+    .set("Access-Control-Request-Method", "POST")
+    .expect(204);
+  assert.equal(allowed.headers["access-control-allow-credentials"], "true");
+  assert.equal(allowed.headers["access-control-allow-origin"], "http://127.0.0.1:5173");
+  await request(app).get("/api/health")
+    .set("Origin", "https://untrusted.example")
+    .expect(403);
+});
+
+test("login failures are generic and protected admin routes deny users", async () => {
+  const agent = request.agent(app);
+  await registerAndSignIn(agent);
+  const token = await csrf(agent);
+  const failed = await agent.post("/api/auth/login")
+    .set("x-csrf-token", token)
+    .send({ email: "missing@example.test", password: "A-safe-password-42" })
+    .expect(401);
+  assert.equal(failed.body.message, "Invalid email or password");
+  await agent.get("/api/admin/users").expect(403);
+});
+
+test("task ownership returns 404 to another user's read and update", async () => {
+  const ownerAgent = request.agent(app);
+  const otherAgent = request.agent(app);
+  const owner = await registerAndSignIn(ownerAgent);
+  await registerAndSignIn(otherAgent);
+  const csrfToken = await csrf(ownerAgent);
+  const created = await ownerAgent.post("/api/tasks")
+    .set("x-csrf-token", csrfToken)
+    .send({
+      title: "Prepare project handoff",
+      description: "Write down the key delivery details for the next owner.",
+      dueDate: "2099-01-01",
+      priority: "Medium",
+    })
+    .expect(201);
+  const taskId = created.body.task._id;
+  const otherCsrf = await csrf(otherAgent);
+  await otherAgent.patch(`/api/tasks/${taskId}`)
+    .set("x-csrf-token", otherCsrf)
+    .send({ status: "Completed" })
+    .expect(404);
+  assert.equal((await otherAgent.get("/api/tasks").expect(200)).body.tasks.length, 0);
+  assert.ok(owner.id);
+});
+
+test("assignees can update status and receive assignment and completion notifications", async () => {
+  const ownerAgent = request.agent(app);
+  const assigneeAgent = request.agent(app);
+  const owner = await registerAndSignIn(ownerAgent);
+  const assignee = await registerAndSignIn(assigneeAgent);
+  const employee = await Employee.create({
+    name: "Jordan Assignee",
+    email: `jordan-${Math.random()}@example.test`,
+    department: "Operations",
+    title: "Coordinator",
+    user: assignee.id,
+  });
+  const token = await csrf(ownerAgent);
+  const response = await ownerAgent.post("/api/tasks")
+    .set("x-csrf-token", token)
+    .send({
+      title: "Prepare team handoff",
+      description: "Document the schedule and dependencies for the incoming team.",
+      dueDate: "2099-01-01",
+      assignedEmployee: String(employee._id),
+    })
+    .expect(201);
+  assert.equal((await assigneeAgent.get("/api/tasks").expect(200)).body.tasks.length, 1);
+  const assigneeCsrf = await csrf(assigneeAgent);
+  await assigneeAgent.patch(`/api/tasks/${response.body.task._id}`)
+    .set("x-csrf-token", assigneeCsrf)
+    .send({ status: "Completed" })
+    .expect(200);
+  const assigneeNotices = (await assigneeAgent.get("/api/notifications").expect(200)).body.notifications;
+  assert.deepEqual(new Set(assigneeNotices.map((notice) => notice.type)), new Set(["assignment", "completion"]));
+  const ownerNotices = (await ownerAgent.get("/api/notifications").expect(200)).body.notifications;
+  assert.equal(ownerNotices.filter((notice) => notice.type === "completion").length, 1);
+});
+
+test("employee profiles with task history cannot be deleted", async () => {
+  const adminAgent = request.agent(app);
+  const admin = await registerAndSignIn(adminAgent);
+  await User.updateOne({ _id: admin.id }, { role: "admin" });
+  const token = await csrf(adminAgent);
+  const employeeResponse = await adminAgent.post("/api/employees")
+    .set("x-csrf-token", token)
+    .send({
+      name: "Morgan Teammate",
+      email: `morgan-${Math.random()}@example.test`,
+      department: "Support",
+      title: "Specialist",
+      user: admin.id,
+    })
+    .expect(201);
+  const employeeId = employeeResponse.body.employee._id;
+  await adminAgent.post("/api/tasks")
+    .set("x-csrf-token", token)
+    .send({
+      title: "Review support playbook",
+      description: "Update the response playbook before the next quarterly review.",
+      dueDate: "2099-01-01",
+      assignedEmployee: employeeId,
+    })
+    .expect(201);
+  await adminAgent.delete(`/api/employees/${employeeId}`)
+    .set("x-csrf-token", token)
+    .expect(409);
+  const deactivated = await adminAgent.patch(`/api/employees/${employeeId}`)
+    .set("x-csrf-token", token)
+    .send({ active: false })
+    .expect(200);
+  assert.equal(deactivated.body.employee.active, false);
+});
+
+test("upload validation checks signatures and responses hide Cloudinary details", async () => {
+  const agent = request.agent(app);
+  const otherAgent = request.agent(app);
+  await registerAndSignIn(agent);
+  await registerAndSignIn(otherAgent);
+  const token = await csrf(agent);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
+  const uploaded = await agent.post("/api/uploads")
+    .set("x-csrf-token", token)
+    .attach("file", png, { filename: "pixel.png", contentType: "image/png" })
+    .expect(201);
+  assert.equal(uploaded.body.file.filename, "pixel.png");
+  assert.equal(Object.hasOwn(uploaded.body.file, "secureUrl"), false);
+  assert.equal(Object.hasOwn(uploaded.body.file, "cloudinaryId"), false);
+  await otherAgent.get(`/api/uploads/${uploaded.body.file.id}/download`).expect(404);
+  const wrongMime = await agent.post("/api/uploads")
+    .set("x-csrf-token", token)
+    .attach("file", png, { filename: "pixel.pdf", contentType: "application/pdf" })
+    .expect(415);
+  assert.match(wrongMime.body.message, /does not match/);
+  assert.equal((await agent.get("/api/uploads").expect(200)).body.files.length, 1);
+});
+
+test("notifications and read state remain scoped to the current user", async () => {
+  const first = request.agent(app);
+  const second = request.agent(app);
+  const firstUser = await registerAndSignIn(first);
+  await registerAndSignIn(second);
+  const notification = await Notification.create({
+    user: firstUser.id,
+    type: "overdue",
+    eventKey: "test-overdue",
+    title: "Task overdue",
+    message: "Review the task deadline.",
+  });
+  assert.equal((await first.get("/api/notifications").expect(200)).body.notifications.length, 1);
+  assert.equal((await second.get("/api/notifications").expect(200)).body.notifications.length, 0);
+  const secondCsrf = await csrf(second);
+  await second.patch(`/api/notifications/${notification._id}/read`)
+    .set("x-csrf-token", secondCsrf)
+    .expect(404);
+});
+
+test("deadline notifications are created idempotently for upcoming and overdue tasks", async () => {
+  const user = await User.create({
+    name: "Deadline Owner",
+    email: `deadline-${Math.random()}@example.test`,
+    passwordHash: "not-used-by-this-test",
+    role: "user",
+    status: "active",
+  });
+  const now = new Date("2098-12-30T08:00:00.000Z");
+  const yesterday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+  const laterToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) + 12 * 60 * 60 * 1000);
+  await Task.create([
+    { title: "Review overdue item", description: "Review the item that has passed its due date.", createdBy: user._id, dueDate: yesterday },
+    { title: "Review upcoming item", description: "Review the item that will be due later today.", createdBy: user._id, dueDate: laterToday },
+  ]);
+  const result = await generateDeadlineNotifications({ Task, Employee, Notification }, now);
+  assert.equal(result.overdue, 1);
+  assert.equal(result.upcoming, 1);
+  await generateDeadlineNotifications({ Task, Employee, Notification }, now);
+  const notices = await Notification.find({ user: user._id }).lean();
+  assert.equal(notices.filter((notice) => notice.type === "overdue").length, 1);
+});
+
+test("AI output is validated and project plans are returned as drafts", async () => {
+  const agent = request.agent(app);
+  await registerAndSignIn(agent);
+  const token = await csrf(agent);
+  const taskCount = await Task.countDocuments();
+  const draft = await agent.post("/api/ai/task-description")
+    .set("x-csrf-token", token)
+    .send({ title: "Review vendor contract", context: "Check renewal and delivery terms." })
+    .expect(200);
+  assert.equal(typeof draft.body.draft.description, "string");
+
+  const planned = await agent.post("/api/ai/project-plan")
+    .set("x-csrf-token", token)
+    .send({ projectTitle: "Workspace migration", prompt: "Plan the migration for the existing team workspace." })
+    .expect(200);
+  assert.equal(planned.body.draft, true);
+  assert.equal(planned.body.plan.tasks[0].status, "Pending");
+  assert.equal(await Task.countDocuments(), taskCount);
+
+  let extractedPrompt = "";
+  aiProvider.planProject = async (input) => {
+    extractedPrompt = input.prompt;
+    return {
+      title: "Workspace migration",
+      summary: "Move the existing workspace to the new service.",
+      tasks: [{
+        title: "Prepare migration checklist",
+        description: "List every dependency and migration step for the new workspace.",
+      }],
+    };
+  };
+  const pdfPlanResponse = await agent.post("/api/ai/project-plan")
+    .set("x-csrf-token", token)
+    .field("projectTitle", "Syllabus review")
+    .attach("file", makePdf("Extracted syllabus milestone"), { filename: "plan.pdf", contentType: "application/pdf" });
+  assert.equal(pdfPlanResponse.status, 200, JSON.stringify(pdfPlanResponse.body));
+  const pdfPlan = pdfPlanResponse;
+  assert.equal(pdfPlan.body.draft, true);
+  assert.match(extractedPrompt, /Extracted syllabus milestone/);
+  assert.equal(await Task.countDocuments(), taskCount);
+
+  aiProvider.draftTaskDescription = async () => ({ description: "short" });
+  await agent.post("/api/ai/task-description")
+    .set("x-csrf-token", token)
+    .send({ title: "Review vendor contract", context: "" })
+    .expect(502);
+});

@@ -1,55 +1,72 @@
-const bcrypt = require("bcryptjs");
-const jwt = require("jsonwebtoken");
-const User = require("../model/User");
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import { getConfig } from "../config/envConfig.js";
+import { cookieOptions, setCsrfCookie } from "../middleware/csrfProtect.js";
+import { securityLog } from "../services/securityLog.js";
 
-// Makes a token that is valid for 7 days
-const createToken = (id) =>
-  jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+const userView = (user) => ({
+  id: String(user._id),
+  name: user.name,
+  email: user.email,
+  role: user.role,
+});
 
-// POST /api/auth/register
-const register = async (req, res) => {
-  const { name, email, password } = req.body;
+const tokenOptions = () => ({
+  ...cookieOptions(),
+  httpOnly: true,
+  maxAge: 15 * 60 * 1000,
+});
 
-  const exists = await User.findOne({ email });
+function issueToken(res, user) {
+  const { jwtSecret } = getConfig();
+  const token = jwt.sign(
+    { role: user.role },
+    jwtSecret,
+    { algorithm: "HS256", subject: String(user._id), expiresIn: "15m" },
+  );
+  res.cookie("token", token, tokenOptions());
+  setCsrfCookie(res);
+}
+
+export async function register(req, res) {
+  const { User } = req.app.locals.models;
+  const { name, email, password } = req.validated.body;
+  const exists = await User.exists({ email });
   if (exists) {
-    return res.status(409).json({ message: "This email is already registered" });
+    securityLog("auth.register.conflict", { ip: req.ip });
+    return res.status(409).json({ message: "Unable to register with the provided details" });
   }
+  const passwordHash = await bcrypt.hash(password, getConfig().bcryptCost);
+  const user = await User.create({ name, email, passwordHash, role: "user", status: "active" });
+  issueToken(res, user);
+  return res.status(201).json({ user: userView(user) });
+}
 
-  // Never save the real password, save the hashed (scrambled) one
-  const hashed = await bcrypt.hash(password, 10);
-  const user = await User.create({ name, email, password: hashed });
-
-  res.status(201).json({
-    message: "Account created",
-    token: createToken(user._id),
-    user: { id: user._id, name: user.name, email: user.email, role: user.role },
-  });
-};
-
-// POST /api/auth/login
-const login = async (req, res) => {
-  const { email, password } = req.body;
-
-  const user = await User.findOne({ email }).select("+password");
-  const ok = user && (await bcrypt.compare(password, user.password));
-
-  if (!ok) {
-    // same message for both cases, so nobody can guess which emails exist
+export async function login(req, res) {
+  const { User } = req.app.locals.models;
+  const { email, password } = req.validated.body;
+  const user = await User.findOne({ email }).select("+passwordHash");
+  const matches = user && user.status === "active"
+    ? await bcrypt.compare(password, user.passwordHash)
+    : false;
+  if (!matches) {
+    securityLog("auth.login.failed", { ip: req.ip });
     return res.status(401).json({ message: "Invalid email or password" });
   }
+  issueToken(res, user);
+  return res.json({ user: userView(user) });
+}
 
-  res.json({
-    message: "Login successful",
-    token: createToken(user._id),
-    user: { id: user._id, name: user.name, email: user.email, role: user.role },
-  });
-};
+export function getCurrentUser(req, res) {
+  return res.json({ user: userView(req.user) });
+}
 
-// GET /api/auth/me  (needs token)
-const getMe = async (req, res) => {
-  const user = await User.findById(req.user.id);
-  if (!user) return res.status(404).json({ message: "User not found" });
-  res.json({ id: user._id, name: user.name, email: user.email, role: user.role });
-};
+export function logout(req, res) {
+  res.clearCookie("token", tokenOptions());
+  res.clearCookie("csrfToken", { ...cookieOptions(), httpOnly: false });
+  return res.json({ message: "Signed out" });
+}
 
-module.exports = { register, login, getMe };
+export function getCsrfToken(req, res) {
+  return res.json({ csrfToken: res.locals.csrfToken });
+}

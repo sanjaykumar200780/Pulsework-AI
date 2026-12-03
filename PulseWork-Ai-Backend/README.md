@@ -1,49 +1,96 @@
-# PulseWork AI backend
+# PulseWork workforce API
 
-Express API with MongoDB/Mongoose, JWT authentication, employee and task management,
-admin roles, and Cloudinary-backed file uploads.
+Express 5 and MongoDB API for users, employee profiles, teams, tasks, private uploads, AI drafts, and in-app notifications. Node.js 22 or newer is required.
 
-## Run locally
+## Local setup
 
-1. Run `npm install`.
-2. Copy `.env.example` to `.env`.
-3. Set `MONGODB_URI`, a random `JWT_SECRET` of at least 32 characters, and the comma-separated `CORS_ORIGINS`.
-4. Set the three Cloudinary variables to enable uploads.
-5. Run `npm run dev` at `http://localhost:5000`.
+1. Run `npm install` in this directory.
+2. Copy `.env.example` to `.env`; keep the local file private.
+3. Set a random `JWT_SECRET` of at least 32 characters. The API refuses to start without it.
+4. Start MongoDB locally or provide `MONGODB_URI`. The default is `mongodb://127.0.0.1:27017/pulsework_workforce`.
+5. Configure `CORS_ORIGINS` with the exact frontend origins, then run `npm run dev`.
 
-The frontend defaults to `http://localhost:5000/api`; set `VITE_API_URL` in the frontend only if the backend URL changes. The example CORS origins include Vite and Create React App local ports. Never commit `.env`; rotate any credentials that have been shared.
+The API listens on port 5000 by default. MongoDB database names are never printed alongside connection credentials. `CLOUDINARY_*` and `GEMINI_API_KEY` are optional until their features are used.
 
-Health checks are available at `/api/health` and `/api/health/dependencies`.
+## Authentication and request security
 
-## API
+- Register and login with `/api/auth/register` and `/api/auth/login`. Public registration always creates a `user`; only the `user` and `admin` roles exist.
+- The signed HS256 JWT is set only in an HTTP-only `token` cookie and expires after 15 minutes. It is not included in JSON.
+- `GET /api/auth/csrf` provides a readable `csrfToken` cookie and its value. Send that value as `x-csrf-token` for every POST, PUT, PATCH, or DELETE request, including login and registration.
+- `POST /api/auth/logout` validates CSRF and clears the token cookie with the same path, SameSite, and Secure options.
+- Passwords use bcrypt cost `BCRYPT_COST` (default 12, minimum 10), and inputs over 72 UTF-8 bytes are rejected.
+- Login/register are rate-limited. Protected requests reload the active account and its current role from MongoDB.
+- CORS allows only `CORS_ORIGINS`, with credentials enabled. Development defaults include `http://localhost:5173` and `http://127.0.0.1:5173`.
 
-Authenticated requests use `Authorization: Bearer <token>`.
+## Routes
 
-| Method | URL | Access | Purpose |
-|---|---|---|---|
-| POST | `/api/auth/register` | Public | Create a standard user account |
-| POST | `/api/auth/login` | Public | Sign in and receive a JWT |
-| GET | `/api/auth/me` | User | Get the current account |
-| GET, POST | `/api/tasks` | User | List or create your tasks |
-| GET | `/api/tasks/stats` | User | Dashboard counts |
-| PATCH, DELETE | `/api/tasks/:id` | User | Update or remove your task |
-| GET | `/api/employees` | User | List team employees |
-| POST | `/api/employees` | Admin | Add an employee |
-| PATCH, DELETE | `/api/employees/:id` | Admin | Update or remove an employee |
-| GET, POST | `/api/uploads` | User | List or upload a file (multipart field `file`, max 10 MB) |
-| GET | `/api/uploads/:id/download` | Owner | Download an upload |
-| DELETE | `/api/uploads/:id` | Owner | Remove an upload from Cloudinary and MongoDB |
-| GET | `/api/admin/users` | Admin | List accounts |
-| PATCH | `/api/admin/users/:id/role` | Admin | Set `user` or `admin` role |
+| Method | Route | Access |
+|---|---|---|
+| GET | `/api/health` | Public |
+| GET | `/api/auth/csrf` | Public |
+| POST | `/api/auth/register`, `/api/auth/login` | Public, CSRF + rate limited |
+| GET | `/api/auth/me` | Authenticated |
+| POST | `/api/auth/logout` | Authenticated, CSRF |
+| GET, POST | `/api/tasks` | Authenticated; users see scoped tasks |
+| GET | `/api/tasks/stats` | Authenticated; scoped counts |
+| PATCH, DELETE | `/api/tasks/:id` | Owner, assignee status updates, or admin |
+| GET | `/api/employees` | Authenticated |
+| POST, PATCH, DELETE | `/api/employees`, `/api/employees/:id` | Admin |
+| GET | `/api/teams` | Authenticated team members |
+| POST, PATCH, DELETE | `/api/teams`, `/api/teams/:id` | Admin |
+| GET | `/api/admin/users` | Admin |
+| PATCH | `/api/admin/users/:id` | Admin; update role/status |
+| GET, POST | `/api/uploads` | Authenticated, owner-scoped |
+| GET, DELETE | `/api/uploads/:id/download`, `/api/uploads/:id` | File owner |
+| POST | `/api/ai/task-description` | Authenticated |
+| POST | `/api/ai/project-plan` | Authenticated; JSON or multipart `file` PDF |
+| GET | `/api/notifications` | Authenticated, user-scoped |
+| PATCH | `/api/notifications/:id/read` | Notification owner |
 
-Public registration cannot grant administrator access. Promote the initial administrator from the backend folder:
+Task statuses are `Pending`, `In Progress`, and `Completed`. Teams reference employee profiles; tasks reference creator, assigned employee, and team. Deleting an employee with task history returns 409; use `PATCH /api/employees/:id` with `{"active":false}` instead.
+
+Uploads accept PDF, JPEG, PNG, GIF, or WebP only, validate the file signature, and default to a 10 MB limit. Cloudinary URLs and identifiers are not returned; downloads are proxied through authenticated endpoints.
+
+AI routes use `GEMINI_API_KEY` server-side. Project plans and task descriptions are validated drafts; AI output is never saved as a task automatically. PDF text extraction is supported for project-plan requests. Tests inject a fake provider and do not call Gemini.
+
+## Environment
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `NODE_ENV` | Cookie security behavior | `development` |
+| `PORT` | HTTP port | `5000` |
+| `MONGODB_URI` | MongoDB connection | `mongodb://127.0.0.1:27017/pulsework_workforce` |
+| `JWT_SECRET` | HS256 signing secret, 32+ chars | Required |
+| `BCRYPT_COST` | bcrypt work factor, minimum 10 | `12` |
+| `CORS_ORIGINS` | Comma-separated exact browser origins | localhost Vite origins |
+| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud | Optional |
+| `CLOUDINARY_API_KEY` | Cloudinary API key | Optional |
+| `CLOUDINARY_API_SECRET` | Cloudinary API secret | Optional |
+| `GEMINI_API_KEY` | Gemini API key | Optional |
+| `GEMINI_MODEL` | Gemini model name | `gemini-2.5-flash` |
+| `UPLOAD_MAX_BYTES` | Upload limit | `10485760` |
+
+Never put Cloudinary or Gemini credentials in frontend variables or source control. `.env` is ignored.
+
+## Tests and checks
+
+Run `npm test` and `npm run check`. API tests use an isolated in-memory database named `pulsework_workforce_test`; teardown drops only that test database. They mock Cloudinary and AI provider operations.
+
+## Assignment migration safety
+
+`npm run tasks:migrate` performs a read-only dry run by default. Review its counts before applying. Applying and rolling back require an exact database-name confirmation:
+
+```sh
+npm run tasks:migrate -- --mode=apply --confirm-db=pulsework_workforce
+npm run tasks:migrate -- --mode=rollback --confirm-db=pulsework_workforce
+```
+
+The script refuses to apply or roll back if the confirmed name differs from the database name in `MONGODB_URI`. It never drops a database. Keep a separate backup before applying schema migrations.
+
+## Promote an administrator
+
+After registering the first account, promote it from this directory:
 
 ```sh
 npm run user:set-role -- admin@example.com admin
 ```
-
-The final administrator cannot be demoted.
-
-## MongoDB
-
-The app connects to the database named in `MONGODB_URI` (or legacy `MONGO_URI`); if neither is set, local development uses `mongodb://127.0.0.1:27017/pulsework`. MongoDB creates `users`, `employees`, `tasks`, and `files` collections when records are first saved. Normal API calls do not drop or reset data.

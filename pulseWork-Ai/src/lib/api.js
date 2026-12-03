@@ -1,152 +1,102 @@
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000/api"
-).replace(/\/+$/, "");
+const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/$/, "");
+let unauthorizedHandler = () => {};
 
-const TOKEN_KEY = "pulseworkToken";
-const USER_KEY = "pulseworkUser";
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
+}
 
-async function request(path, options = {}) {
-  const token = localStorage.getItem(TOKEN_KEY);
-  const isFormData = options.body instanceof FormData;
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers: {
-      ...(!isFormData ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-  const text = await response.text();
-  let payload = {};
+function csrfToken() {
+  const entry = document.cookie.split("; ").find((cookie) => cookie.startsWith("csrfToken="));
+  return entry ? decodeURIComponent(entry.slice("csrfToken=".length)) : null;
+}
 
-  if (text) {
+export async function request(path, options = {}) {
+  const { auth = true, ...init } = options;
+  const headers = new Headers(init.headers || {});
+  const method = (init.method || "GET").toUpperCase();
+  const isForm = init.body instanceof FormData;
+
+  if (init.body && !isForm && typeof init.body !== "string") {
+    headers.set("Content-Type", "application/json");
+    init.body = JSON.stringify(init.body);
+  }
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    const csrf = csrfToken();
+    if (csrf) headers.set("x-csrf-token", csrf);
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+    });
+  } catch {
+    throw new Error("Unable to reach the API. Check your connection and backend URL.");
+  }
+
+  if (response.status === 401 && auth) {
+    unauthorizedHandler();
+  }
+
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
     try {
-      payload = JSON.parse(text);
+      const body = await response.json();
+      if (typeof body.message === "string") message = body.message;
+      else if (Array.isArray(body.errors)) message = body.errors.map((error) => error.message).join(", ");
     } catch {
-      payload = { message: text };
+      // Keep the HTTP status message when the server does not send JSON.
     }
+    if (response.status === 403) throw new Error(`Access denied: ${message}`);
+    throw new Error(message);
   }
 
-  if (!response.ok) {
-    throw new Error(payload.message || `Request failed (${response.status})`);
-  }
-
-  return payload;
+  if (response.status === 204) return null;
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) return response.json();
+  return response.blob();
 }
 
-function saveSession({ token, user }) {
-  localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
-  return user;
+export async function download(path, filename) {
+  const blob = await request(path);
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
-export function getStoredUser() {
-  const storedUser = localStorage.getItem(USER_KEY);
-  return storedUser ? JSON.parse(storedUser) : null;
-}
-
-export function clearSession() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
-}
-
-export async function loginUser(credentials) {
-  return saveSession(await request("/auth/login", {
-    method: "POST",
-    body: JSON.stringify(credentials),
-  }));
-}
-
-export async function registerUser(details) {
-  return saveSession(await request("/auth/register", {
-    method: "POST",
-    body: JSON.stringify(details),
-  }));
-}
-
-export function getTasks() {
-  return request("/tasks");
-}
-
-export function getTaskStats() {
-  return request("/tasks/stats");
-}
-
-export function createTask(task) {
-  return request("/tasks", {
-    method: "POST",
-    body: JSON.stringify(task),
-  });
-}
-
-export function updateTask(id, changes) {
-  return request(`/tasks/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body: JSON.stringify(changes),
-  });
-}
-
-export function deleteTask(id) {
-  return request(`/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
-export function getEmployees() {
-  return request("/employees");
-}
-
-export function saveEmployee(employee, id) {
-  return request(id ? `/employees/${encodeURIComponent(id)}` : "/employees", {
-    method: id ? "PATCH" : "POST",
-    body: JSON.stringify(employee),
-  });
-}
-
-export function deleteEmployee(id) {
-  return request(`/employees/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
-export function getAdminUsers() {
-  return request("/admin/users");
-}
-
-export function updateUserRole(id, role) {
-  return request(`/admin/users/${encodeURIComponent(id)}/role`, {
-    method: "PATCH",
-    body: JSON.stringify({ role }),
-  });
-}
-
-export function getFiles() {
-  return request("/uploads");
-}
-
-export function uploadFile(file) {
-  const data = new FormData();
-  data.append("file", file);
-  return request("/uploads", { method: "POST", body: data });
-}
-
-export function deleteFile(id) {
-  return request(`/uploads/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
-export async function downloadFile(id, filename) {
-  const token = localStorage.getItem(TOKEN_KEY);
-  const response = await fetch(
-    `${API_BASE_URL}/uploads/${encodeURIComponent(id)}/download`,
-    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
-  );
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.message || `Request failed (${response.status})`);
-  }
-
-  const url = URL.createObjectURL(await response.blob());
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+export const api = {
+  login: (credentials) => request("/auth/login", { method: "POST", body: credentials, auth: false }),
+  register: (details) => request("/auth/register", { method: "POST", body: details, auth: false }),
+  me: async () => (await request("/auth/me")).user,
+  logout: () => request("/auth/logout", { method: "POST" }),
+  tasks: async () => {
+    const data = await request("/tasks");
+    if (!Array.isArray(data.tasks)) throw new Error("The API returned an invalid task list.");
+    return data.tasks;
+  },
+  stats: () => request("/tasks/stats"),
+  createTask: (task) => request("/tasks", { method: "POST", body: task }),
+  updateTask: (id, task) => request(`/tasks/${id}`, { method: "PATCH", body: task }),
+  deleteTask: (id) => request(`/tasks/${id}`, { method: "DELETE" }),
+  employees: async () => {
+    const data = await request("/employees");
+    if (!Array.isArray(data.employees)) throw new Error("The API returned an invalid employee list.");
+    return data.employees;
+  },
+  createEmployee: (employee) => request("/employees", { method: "POST", body: employee }),
+  updateEmployee: (id, employee) => request(`/employees/${id}`, { method: "PATCH", body: employee }),
+  deleteEmployee: (id) => request(`/employees/${id}`, { method: "DELETE" }),
+  users: () => request("/admin/users"),
+  updateRole: (id, role) => request(`/admin/users/${id}/role`, { method: "PATCH", body: { role } }),
+  files: () => request("/uploads"),
+  upload: (formData) => request("/uploads", { method: "POST", body: formData }),
+  deleteFile: (id) => request(`/uploads/${id}`, { method: "DELETE" }),
+  downloadFile: (id, filename) => download(`/uploads/${id}/download`, filename),
+};
