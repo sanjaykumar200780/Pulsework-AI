@@ -18,7 +18,7 @@ If you are developing a production application, we recommend using TypeScript wi
 ## Run with the backend
 
 1. Install frontend dependencies with `npm install`.
-2. Start MongoDB and the backend using the instructions in `../PulseWork-Ai-Backend/README.md`.
+2. Start MongoDB and the backend using the instructions in [`backend/README.md`](./backend/README.md).
 3. Start this app with `npm run dev` (Vite defaults to `http://localhost:5173`).
 
 The frontend calls `http://localhost:5000/api` by default. To use another backend, set `VITE_API_URL` to its API base URL, including `/api`, then restart Vite. The backend's `CORS_ORIGINS` must include the frontend origin.
