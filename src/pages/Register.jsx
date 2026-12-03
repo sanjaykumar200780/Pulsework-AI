@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
+import BrandMark from "../components/BrandMark";
 import Field from "../components/Field";
+import { registerUser } from "../lib/api";
 
 // Zod schema: the rules for the register form
 const schema = z
@@ -22,7 +25,9 @@ const schema = z
     path: ["confirmPassword"], // show the error under this field
   });
 
-export default function Register({ go }) {
+export default function Register({ go, onAuthenticated }) {
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const {
     register,
     handleSubmit,
@@ -38,8 +43,16 @@ export default function Register({ go }) {
   if (password.length >= 10 || /[^A-Za-z0-9]/.test(password)) strength++;
   const strengthLabel = password ? ["Weak", "Medium", "Strong"][Math.max(strength - 1, 0)] : "";
 
-  const onSubmit = (data) => {
-    console.log(JSON.stringify(data, null, 2));
+  const onSubmit = async ({ name, email, password }) => {
+    setSubmitError("");
+    setIsSubmitting(true);
+    try {
+      onAuthenticated(await registerUser({ name, email, password }));
+    } catch (error) {
+      setSubmitError(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -52,12 +65,7 @@ export default function Register({ go }) {
       <section style={{ maxWidth: "440px" }} className="w-full bg-light-surface-card rounded-xl border border-outline-subtle shadow-sm p-8 flex flex-col gap-5" aria-labelledby="register-heading">
         {/* Logo at the top */}
         <a href="#" className="inline-flex items-center gap-2.5 w-fit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bright-teal rounded-sm" onClick={(e) => { e.preventDefault(); go("landing"); }}>
-          <span className="relative flex items-center justify-center w-9 h-9 rounded-md bg-deep-teal text-mint shadow-sm">
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 12h4l2.5-6 4 12 2.5-6H21"></path>
-            </svg>
-            <span role="status" aria-label="Live pulse" className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-bright-teal ring-2 ring-light-surface-card"></span>
-          </span>
+          <BrandMark />
           <span className="font-headline text-title-lg text-deep-teal tracking-tight">PulseWork AI</span>
         </a>
 
@@ -71,6 +79,7 @@ export default function Register({ go }) {
         </header>
 
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5" noValidate>
+          {submitError && <p role="alert" className="font-body text-body-sm text-light-error">{submitError}</p>}
           <Field label="Full name" icon="person" placeholder="Alex Morgan" autoComplete="name" error={errors.name?.message} {...register("name")} />
           <Field label="Email address" icon="mail" type="email" placeholder="you@example.com" autoComplete="email" error={errors.email?.message} {...register("email")} />
 
@@ -103,8 +112,8 @@ export default function Register({ go }) {
             {errors.terms && <p className="mt-1 font-body text-body-sm text-light-error">{errors.terms.message}</p>}
           </div>
 
-          <button type="submit" className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm hover:bg-deep-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bright-teal focus-visible:ring-offset-2 active:scale-[0.99] transition-colors duration-150 ease-out">
-            <span>Create account</span>
+          <button type="submit" disabled={isSubmitting} className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm hover:bg-deep-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bright-teal focus-visible:ring-offset-2 active:scale-[0.99] transition-colors duration-150 ease-out disabled:opacity-60">
+            <span>{isSubmitting ? "Creating account..." : "Create account"}</span>
           </button>
         </form>
 
@@ -146,7 +155,7 @@ export default function Register({ go }) {
     {/* Right Half (hidden on mobile) */}
     <aside className="hidden lg:flex relative overflow-hidden bg-deep-teal text-on-deep-teal flex-col justify-between p-12">
       {/* Background Photo */}
-      <img src="https://lh3.googleusercontent.com/aida/ALJJyrChcMOIfMnSVZox-orThP1qkw3bAj3Yigf98vgQ6aY5LRySYOXQvVAoPebSWbkOHVeJ-PXBzeJlrS0Td0_W7BOehxU_40GtxqYj_iOwhK0EtxkUAfsTTxzh5rdOoVjpWfFVK2BzKfSBJSGsTXOIOSBzgKIUZzu9BItR8bDAFv_Kjtdpet7jDX18krjOUZ90uCTVPE0ev58msWNc1fDDFWh4XOHqWfO9Rk8vr8IgGvHyiYJpGr2apzdqf0UMTQMEryNLEGr1" alt="Diverse team celebrating around a table with laptops in a bright modern office" className="absolute inset-0 w-full h-full object-cover" />
+      <img src="/images/team-workspace.svg" alt="" className="absolute inset-0 w-full h-full object-cover" />
       {/* Teal Gradient Overlay */}
       <div className="absolute inset-0 bg-gradient-to-br from-deep-teal/95 via-deep-teal/85 to-light-primary/80" aria-hidden="true"></div>
 
@@ -184,9 +193,9 @@ export default function Register({ go }) {
       {/* Bottom: Overlapping Profile Photos Stack + "+2,000 teams" */}
       <div className="relative z-10 flex items-center gap-4">
         <div className="flex items-center -space-x-2.5">
-          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCtIZ14baJSEZEPyk97Va83I-Yxzi42IT41QZdjMPA7zvoEeG7sAZjFkcfssfdt5xP_wJV3bZhS6K7zEHn1hGTAWhGYu5SVM56U2Mtn6WKfkPLvQJ0ZgssEJRoKOPXcwOVfTrcfJJB_zhEcG12nHb7cNusvHluek8YKJhpmuT7nHmCEFSQQXplSuqp2UZiml_0SKrISpfUji5J_tmkYfkFgqs_gxo7LYhAJLyjV0BLpyyuqrDx0lF9SqwCr" alt="Team member" className="w-10 h-10 rounded-full object-cover ring-2 ring-deep-teal" />
-          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBs0JFmyETYxnoKa17frPMXR5mrvGT8ritCQ0iPo0GyVAxHJCR-0YRhDVUgUe-_A4IPzuHuXR4dZHuqda_dVnVb0b30WSatYIvg55yaQjSpa8E1z2yq3wNXJfD42LFTZh7Jl605gJUGGlyp7YN03NJZbHIQYM9DbtEdHIN92u5ka_gn3r18PEvJ11aY9fDZgGJE_wUd-nLZYaBVBkerAH16VPDJT0OIKUVqTh30yrBenOgYSHgcHzzdx-O-t30" alt="Team member" className="w-10 h-10 rounded-full object-cover ring-2 ring-deep-teal" />
-          <img src="https://lh3.googleusercontent.com/aida/ALJJyrAQ84YInYo4_FZxnqBZXKYZHa-_0wQzq0kP2kYqEiacqdRDDwZuJV_KQdIgZrZaEcgpqy-tX5-SNsvy7nBfnRiShset1fbqNQ3aRRUso5g15FRaOoqrwWu9DKnIhSSMjUSYpWyBKbyy2JbcHVepWha4vcJt0lfIC8IPopV5kj1sirlKEEH_68dbAwaKYO_lYZjIsKseXwxBZLXgcjWfij0B_qWDn_VWkKBheSoi-FkOvr1NbxHxe0kDCUjp2g" alt="Team member" className="w-10 h-10 rounded-full object-cover ring-2 ring-deep-teal" />
+          <span aria-label="Maya Lin" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E4E0FF] font-label text-label-sm text-[#4B418E] ring-2 ring-deep-teal">ML</span>
+          <span aria-label="Marcus Vance" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E6F0EA] font-label text-label-sm text-[#3B6C4D] ring-2 ring-deep-teal">MV</span>
+          <span aria-label="Elena Morales" className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F5E5DC] font-label text-label-sm text-[#8B5941] ring-2 ring-deep-teal">EM</span>
         </div>
         <div className="flex flex-col">
           <span className="font-headline text-title-md text-on-deep-teal tabular-nums">+2,000 teams</span>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import BrandMark from "../components/BrandMark";
 
 export default function Landing({ go }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -13,12 +14,7 @@ export default function Landing({ go }) {
       <div className="max-w-7xl mx-auto px-page-margin h-20 flex items-center justify-between gap-gutter-lg">
         {/* Brand Logo */}
         <a href="#" className="inline-flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bright-teal rounded-sm" onClick={(e) => { e.preventDefault(); go("landing"); }}>
-          <span className="relative flex items-center justify-center w-9 h-9 rounded-md bg-deep-teal text-mint shadow-sm">
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 12h4l2.5-6 4 12 2.5-6H21"></path>
-            </svg>
-            <span role="status" aria-label="Live pulse" className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-bright-teal ring-2 ring-light-surface"></span>
-          </span>
+          <BrandMark />
           <span className="font-headline text-title-lg text-deep-teal tracking-tight">PulseWork AI</span>
         </a>
 
@@ -119,7 +115,7 @@ export default function Landing({ go }) {
             <div className="pointer-events-none absolute -top-8 -right-8 w-80 h-80 rounded-full bg-gradient-to-br from-mint-tint/70 to-teal-tint/40 blur-3xl" aria-hidden="true"></div>
 
             <div className="relative rounded-xl overflow-hidden shadow-xl border border-outline-subtle bg-light-surface-card">
-              <img src="https://lh3.googleusercontent.com/aida/ALJJyrD2fC6A4fpBioeqECARfaptbaj502omMOeyaFXWZ7i_hkFpcorPHY9HZVzKocj8bg-pYRBB3xBC6vsQd9vIIqE29XaV8XFdYyPJUm7gsEGRBsJXKSot3GYMMAZLRTWg8Rz-RVSHTzchyd8ol_4y2tthw_22LeYl0B4_ZPbDxhkVYkJxbk5IAAg8ptws3iAbwiR_e8j3Wik-HihsDe50_7R9OYlVOvoTBhPa-RWxKJ7yF7PVc-7Iv0wFc1CO" alt="Smiling team collaborating around laptops in a bright modern office" className="w-full h-80 sm:h-96 lg:h-[440px] object-cover" />
+              <img src="/images/team-workspace.svg" alt="Illustration of a team planning work together" className="w-full h-80 sm:h-96 lg:h-[440px] object-cover" />
             </div>
 
             {/* Floating Dashboard Card */}
@@ -282,7 +278,7 @@ export default function Landing({ go }) {
             {/* Step 1 */}
             <article className="h-full bg-light-surface rounded-xl border border-outline-subtle overflow-hidden flex flex-col">
               <div className="h-56 overflow-hidden bg-teal-tint">
-                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCE7ngmt7EcjuHtaAF-_cgwqG9a9JcOWpUzovWmXgglAxH-xS0XAy-NdE4htxed3b4qnNpP_Z_kS1b_krKv1T9JqSMVeSCwe1Ot4GJjnx44hiKzb7Mz5ckp9tL4MU6z5CYRBWLnFpt7ZIStz-oX1Uhm5tGuQPPsm8VmyNxuPsSyetsIdhWztW32Kc7dpJPN53vToIeO6DvuMnuKlQO6Hw8wplM50RsPpaBzUkfG2PaWk6sOQ1SLfPQDUfmZ" alt="Product manager creating a task on a laptop in a bright office" className="w-full h-full object-cover" />
+                <img src="/images/task-planning.svg" alt="Illustration of a task being planned on a workspace dashboard" className="w-full h-full object-cover" />
               </div>
               <div className="p-6 flex flex-col gap-3 flex-1">
                 <span className="self-start font-label text-label-sm px-3 py-1 rounded-full bg-teal-tint text-on-teal-tint tabular-nums">STEP 01</span>
@@ -296,7 +292,7 @@ export default function Landing({ go }) {
             {/* Step 2 */}
             <article className="h-full bg-light-surface rounded-xl border border-outline-subtle overflow-hidden flex flex-col">
               <div className="h-56 overflow-hidden bg-teal-tint">
-                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDcLNH_pQzKFNLlGEFV67nbA51af4sqsNfqGsth3QTgyKJQsvqkiyfkJUoID3zi5E9rPhvBf4qqz9ZSWnlxgbPbjSdN1fryH_mDNVSaYh2WqWi70AmS7cajxGbdE5RMWvl9RpduK1f5AGw8btfW-BDGbfCa6Sq1oekXwBajZsOcYTFy8znmfIr07fcziVr2d57J0ZZevTJozxEsvBhr4IcGp2IueTHuHy2bKCPDfOZvirNf_1lflowC3o-p" alt="Two colleagues organizing tasks beside a glass whiteboard with sticky notes" className="w-full h-full object-cover" />
+                <img src="/images/team-board.svg" alt="Illustration of a team organizing work on a planning board" className="w-full h-full object-cover" />
               </div>
               <div className="p-6 flex flex-col gap-3 flex-1">
                 <span className="self-start font-label text-label-sm px-3 py-1 rounded-full bg-teal-tint text-on-teal-tint tabular-nums">STEP 02</span>
@@ -310,7 +306,7 @@ export default function Landing({ go }) {
             {/* Step 3 */}
             <article className="h-full bg-light-surface rounded-xl border border-outline-subtle overflow-hidden flex flex-col">
               <div className="h-56 overflow-hidden bg-teal-tint">
-                <img src="https://lh3.googleusercontent.com/aida/ALJJyrC1Z2ENnUqRIHrTkde-oulh1w4sjoPT7Ikw1mmXCxBMORLpI8PLe2IChKUhdBgshFIUim0TUa2bCMnY2yUkS-fRWBXoN4c6ve5ahESTxtGHizrVhjCR9sVqsBN0OBFHEz8Yh76KjGqukWgYy8bYwewekjYfp4scWusv2i_PDeDrMD3aQkeHN3JqN2tJno0VMffeMXW-SVwYHIbgDveZOTyLZB9Q26E4tpI354t7ncUu7GapC6u_lPkZpcdALty1" alt="Team lead reviewing live progress charts on a laptop in a conference room" className="w-full h-full object-cover" />
+                <img src="/images/progress-dashboard.svg" alt="Illustration of a team progress dashboard" className="w-full h-full object-cover" />
               </div>
               <div className="p-6 flex flex-col gap-3 flex-1">
                 <span className="self-start font-label text-label-sm px-3 py-1 rounded-full bg-teal-tint text-on-teal-tint tabular-nums">STEP 03</span>
@@ -342,7 +338,7 @@ export default function Landing({ go }) {
               </p>
               <footer className="flex items-center gap-3 pt-4 border-t border-outline-subtle">
                 <div role="img" aria-label="Maya Lin" className="w-12 h-12 rounded-full overflow-hidden border border-outline-subtle bg-teal-tint shrink-0">
-                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrCtIZ14baJSEZEPyk97Va83I-Yxzi42IT41QZdjMPA7zvoEeG7sAZjFkcfssfdt5xP_wJV3bZhS6K7zEHn1hGTAWhGYu5SVM56U2Mtn6WKfkPLvQJ0ZgssEJRoKOPXcwOVfTrcfJJB_zhEcG12nHb7cNusvHluek8YKJhpmuT7nHmCEFSQQXplSuqp2UZiml_0SKrISpfUji5J_tmkYfkFgqs_gxo7LYhAJLyjV0BLpyyuqrDx0lF9SqwCr" alt="Maya Lin headshot" className="w-full h-full object-cover" />
+                  <span className="flex h-full w-full items-center justify-center bg-[#E4E0FF] font-label text-label-md text-[#4B418E]">ML</span>
                 </div>
                 <div>
                   <p className="font-body text-title-md text-deep-teal">Maya Lin</p>
@@ -358,7 +354,7 @@ export default function Landing({ go }) {
               </p>
               <footer className="flex items-center gap-3 pt-4 border-t border-outline-subtle">
                 <div role="img" aria-label="Marcus Vance" className="w-12 h-12 rounded-full overflow-hidden border border-outline-subtle bg-teal-tint shrink-0">
-                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrBs0JFmyETYxnoKa17frPMXR5mrvGT8ritCQ0iPo0GyVAxHJCR-0YRhDVUgUe-_A4IPzuHuXR4dZHuqda_dVnVb0b30WSatYIvg55yaQjSpa8E1z2yq3wNXJfD42LFTZh7Jl605gJUGGlyp7YN03NJZbHIQYM9DbtEdHIN92u5ka_gn3r18PEvJ11aY9fDZgGJE_wUd-nLZYaBVBkerAH16VPDJT0OIKUVqTh30yrBenOgYSHgcHzzdx-O-t30" alt="Marcus Vance headshot" className="w-full h-full object-cover" />
+                  <span className="flex h-full w-full items-center justify-center bg-[#E6F0EA] font-label text-label-md text-[#3B6C4D]">MV</span>
                 </div>
                 <div>
                   <p className="font-body text-title-md text-deep-teal">Marcus Vance</p>
@@ -374,7 +370,7 @@ export default function Landing({ go }) {
               </p>
               <footer className="flex items-center gap-3 pt-4 border-t border-outline-subtle">
                 <div role="img" aria-label="Elena Morales" className="w-12 h-12 rounded-full overflow-hidden border border-outline-subtle bg-teal-tint shrink-0">
-                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrAQ84YInYo4_FZxnqBZXKYZHa-_0wQzq0kP2kYqEiacqdRDDwZuJV_KQdIgZrZaEcgpqy-tX5-SNsvy7nBfnRiShset1fbqNQ3aRRUso5g15FRaOoqrwWu9DKnIhSSMjUSYpWyBKbyy2JbcHVepWha4vcJt0lfIC8IPopV5kj1sirlKEEH_68dbAwaKYO_lYZjIsKseXwxBZLXgcjWfij0B_qWDn_VWkKBheSoi-FkOvr1NbxHxe0kDCUjp2g" alt="Elena Morales headshot" className="w-full h-full object-cover" />
+                  <span className="flex h-full w-full items-center justify-center bg-[#F5E5DC] font-label text-label-md text-[#8B5941]">EM</span>
                 </div>
                 <div>
                   <p className="font-body text-title-md text-deep-teal">Elena Morales</p>
@@ -416,12 +412,7 @@ export default function Landing({ go }) {
         {/* Brand Column */}
         <div className="lg:col-span-2 flex flex-col gap-4">
           <a href="#" className="inline-flex items-center gap-2.5 w-fit" onClick={(e) => { e.preventDefault(); go("landing"); }}>
-            <span className="relative flex items-center justify-center w-8 h-8 rounded-md bg-light-primary text-mint">
-              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 12h4l2.5-6 4 12 2.5-6H21"></path>
-              </svg>
-              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-mint"></span>
-            </span>
+            <BrandMark size="small" />
             <span className="font-headline text-title-lg text-on-deep-teal">PulseWork AI</span>
           </a>
           <p className="font-body text-body-sm text-teal-tint max-w-xs text-pretty">

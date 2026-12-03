@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="120" y1="70" x2="1050" y2="850" gradientUnits="userSpaceOnUse"><stop stop-color="#E9E6FF"/><stop offset="1" stop-color="#F6E9E7"/></linearGradient>
+    <linearGradient id="desk" x1="200" y1="570" x2="1000" y2="800" gradientUnits="userSpaceOnUse"><stop stop-color="#C9B9A9"/><stop offset="1" stop-color="#A98D7C"/></linearGradient>
+  </defs>
+  <path fill="url(#bg)" d="M0 0h1200v900H0z"/>
+  <circle cx="1010" cy="155" r="115" fill="#FFF8E9" opacity=".8"/>
+  <rect x="110" y="100" width="510" height="355" rx="26" fill="#fff" opacity=".78"/>
+  <path d="M365 100v355M110 276h510" stroke="#D8D2E8" stroke-width="12"/>
+  <path d="M0 615h1200v285H0z" fill="#E8DFD8"/>
+  <path d="M96 688c173-72 360-100 564-83 169 14 352 49 540 107v188H0V726c30-13 62-26 96-38Z" fill="url(#desk)"/>
+  <rect x="655" y="280" width="370" height="305" rx="34" fill="#D9D3F5"/>
+  <path d="M698 544h280l-38 131H735l-37-131Z" fill="#524A76"/>
+  <rect x="735" y="324" width="212" height="142" rx="14" fill="#fff"/>
+  <rect x="755" y="346" width="110" height="12" rx="6" fill="#C8C3D9"/>
+  <rect x="755" y="371" width="166" height="9" rx="4.5" fill="#E4E1EC"/>
+  <rect x="755" y="391" width="143" height="9" rx="4.5" fill="#E4E1EC"/>
+  <rect x="755" y="422" width="62" height="25" rx="8" fill="#7770DC"/>
+  <path d="M170 684c-21-76 9-172 78-220 76 8 128 77 120 153l-18 105H190l-20-38Z" fill="#5B527B"/>
+  <circle cx="271" cy="422" r="73" fill="#D9A582"/>
+  <path d="M200 424c-12-72 28-130 94-132 50-2 84 32 91 89-29-12-54-36-68-61-27 39-66 59-117 66v38Z" fill="#493D50"/>
+  <path d="M368 579c31-43 80-63 133-50l74 19c28 7 47 33 43 62l-16 116H384l-16-147Z" fill="#8B83D6"/>
+  <circle cx="475" cy="459" r="58" fill="#C88D6D"/>
+  <path d="M418 458c-1-58 34-99 88-99 41 0 69 26 74 66-40 1-72-13-93-38-16 34-39 56-69 71Z" fill="#59454A"/>
+  <rect x="375" y="670" width="275" height="28" rx="14" fill="#594E49"/>
+  <path d="m406 696 31 130h154l29-130H406Z" fill="#65554E"/>
+  <rect x="47" y="520" width="93" height="160" rx="18" fill="#C4B4D4"/>
+  <path d="M93 533c-44-35-42-78-11-104 34 31 41 66 11 104Zm10 29c44-54 84-52 105-21-28 43-65 50-105 21Zm-8 15c-51-39-85-27-96 10 38 32 71 29 96-10Z" fill="#7D9C85"/>
+  <path d="M95 550v112" stroke="#6D5E5C" stroke-width="10" stroke-linecap="round"/>
+</svg>

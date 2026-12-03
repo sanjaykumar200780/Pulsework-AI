@@ -1,2 +1,30 @@
+@import "@fontsource-variable/geist";
 @import "tailwindcss";
 @import "./theme.css";
+
+@layer base {
+  html {
+    min-width: 320px;
+    background: var(--color-light-surface);
+  }
+
+  body {
+    min-width: 320px;
+    margin: 0;
+    background: var(--color-light-surface);
+    color: var(--color-light-on-surface);
+    font-family: var(--font-body);
+    font-feature-settings: "ss01" on;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    color: var(--color-light-on-primary-container);
+    background: var(--color-light-primary-container);
+  }
+}

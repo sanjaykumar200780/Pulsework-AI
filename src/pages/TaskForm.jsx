@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
+import BrandMark from "../components/BrandMark";
 import Field from "../components/Field";
+import { createTask, getEmployees } from "../lib/api";
 
 // Today's date as YYYY-MM-DD (used to block past dates)
 const today = new Date().toLocaleDateString("en-CA");
@@ -19,13 +21,6 @@ const schema = z.object({
     .refine((date) => date >= today, "Due date cannot be in the past"),
 });
 
-// Change these names/photos to your real employees later
-const employees = [
-  { name: "Marcus Vance", photo: "https://lh3.googleusercontent.com/aida/ALJJyrBs0JFmyETYxnoKa17frPMXR5mrvGT8ritCQ0iPo0GyVAxHJCR-0YRhDVUgUe-_A4IPzuHuXR4dZHuqda_dVnVb0b30WSatYIvg55yaQjSpa8E1z2yq3wNXJfD42LFTZh7Jl605gJUGGlyp7YN03NJZbHIQYM9DbtEdHIN92u5ka_gn3r18PEvJ11aY9fDZgGJE_wUd-nLZYaBVBkerAH16VPDJT0OIKUVqTh30yrBenOgYSHgcHzzdx-O-t30" },
-  { name: "Maya Lin", photo: "https://lh3.googleusercontent.com/aida/ALJJyrCtIZ14baJSEZEPyk97Va83I-Yxzi42IT41QZdjMPA7zvoEeG7sAZjFkcfssfdt5xP_wJV3bZhS6K7zEHn1hGTAWhGYu5SVM56U2Mtn6WKfkPLvQJ0ZgssEJRoKOPXcwOVfTrcfJJB_zhEcG12nHb7cNusvHluek8YKJhpmuT7nHmCEFSQQXplSuqp2UZiml_0SKrISpfUji5J_tmkYfkFgqs_gxo7LYhAJLyjV0BLpyyuqrDx0lF9SqwCr" },
-  { name: "Elena Morales", photo: "https://lh3.googleusercontent.com/aida/ALJJyrAQ84YInYo4_FZxnqBZXKYZHa-_0wQzq0kP2kYqEiacqdRDDwZuJV_KQdIgZrZaEcgpqy-tX5-SNsvy7nBfnRiShset1fbqNQ3aRRUso5g15FRaOoqrwWu9DKnIhSSMjUSYpWyBKbyy2JbcHVepWha4vcJt0lfIC8IPopV5kj1sirlKEEH_68dbAwaKYO_lYZjIsKseXwxBZLXgcjWfij0B_qWDn_VWkKBheSoi-FkOvr1NbxHxe0kDCUjp2g" },
-];
-
 // The three priority buttons (colors for the selected state and the preview badge)
 const priorities = [
   { value: "Low", dot: "#16A34A", checked: "peer-checked:border-[#16A34A] peer-checked:bg-[#DCFCE7] peer-checked:text-[#166534]", badge: "bg-[#DCFCE7] text-[#166534]" },
@@ -35,6 +30,25 @@ const priorities = [
 
 export default function TaskForm({ go }) {
   const [open, setOpen] = useState(false); // mobile sidebar
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [employees, setEmployees] = useState([]);
+  const [employeeError, setEmployeeError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    getEmployees()
+      .then((items) => {
+        if (!cancelled) setEmployees(items);
+      })
+      .catch((error) => {
+        if (!cancelled) setEmployeeError(error.message);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const {
     register,
@@ -53,12 +67,21 @@ export default function TaskForm({ go }) {
   const priority = useWatch({ control, name: "priority" }) || "Medium";
   const title = useWatch({ control, name: "title" }) || "";
   const dueDate = useWatch({ control, name: "dueDate" }) || "";
-  const assignee = employees.find((e) => e.name === assignedTo);
+  const assignee = employees.find((employee) => employee.name === assignedTo);
   const currentPriority = priorities.find((p) => p.value === priority) || priorities[1];
 
-  const onSubmit = (data) => {
-    console.log(JSON.stringify(data, null, 2));
-    reset({ priority: "Medium" }); // clear the form after submit
+  const onSubmit = async (data) => {
+    setSubmitError("");
+    setIsSubmitting(true);
+    try {
+      await createTask(data);
+      reset({ priority: "Medium" });
+      go("dashboard");
+    } catch (error) {
+      setSubmitError(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -71,12 +94,7 @@ export default function TaskForm({ go }) {
       <div className="flex flex-col gap-8">
         {/* Brand Logo */}
         <a href="#" className="inline-flex items-center gap-2.5 px-2 w-fit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mint rounded-sm" onClick={(e) => { e.preventDefault(); go("dashboard"); }}>
-          <span className="relative flex items-center justify-center w-8 h-8 rounded-md bg-light-primary text-mint">
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 12h4l2.5-6 4 12 2.5-6H21"></path>
-            </svg>
-            <span role="status" aria-label="Live pulse" className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-mint ring-2 ring-deep-teal"></span>
-          </span>
+          <BrandMark size="small" />
           <span className="font-headline text-title-lg text-on-deep-teal tracking-tight">PulseWork AI</span>
         </a>
 
@@ -94,7 +112,7 @@ export default function TaskForm({ go }) {
             <span className="material-symbols-outlined text-title-lg" aria-hidden="true">add_circle</span>
             <span>New Task</span>
           </a>
-          <a href="#" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-teal-tint hover:bg-dark-surface-subtle hover:text-on-deep-teal font-label text-label-lg transition-colors duration-150">
+          <a href="#" className="flex items-center gap-3 px-3 py-2.5 rounded-md text-teal-tint hover:bg-dark-surface-subtle hover:text-on-deep-teal font-label text-label-lg transition-colors duration-150" onClick={(event) => { event.preventDefault(); go("team"); }}>
             <span className="material-symbols-outlined text-title-lg" aria-hidden="true">group</span>
             <span>Team</span>
           </a>
@@ -112,7 +130,7 @@ export default function TaskForm({ go }) {
       {/* Bottom User Profile */}
       <div className="pt-4 border-t border-dark-surface-subtle flex items-center gap-3 px-2">
         <div role="img" aria-label="Maya Lin" className="w-10 h-10 rounded-full overflow-hidden border border-mint/40 shrink-0">
-          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCtIZ14baJSEZEPyk97Va83I-Yxzi42IT41QZdjMPA7zvoEeG7sAZjFkcfssfdt5xP_wJV3bZhS6K7zEHn1hGTAWhGYu5SVM56U2Mtn6WKfkPLvQJ0ZgssEJRoKOPXcwOVfTrcfJJB_zhEcG12nHb7cNusvHluek8YKJhpmuT7nHmCEFSQQXplSuqp2UZiml_0SKrISpfUji5J_tmkYfkFgqs_gxo7LYhAJLyjV0BLpyyuqrDx0lF9SqwCr" alt="Maya Lin" className="w-full h-full object-cover" />
+          <span className="flex h-full w-full items-center justify-center bg-[#E4E0FF] font-label text-label-sm text-[#4B418E]">ML</span>
         </div>
         <div className="min-w-0">
           <p className="font-label text-label-md text-on-deep-teal truncate">Maya Lin</p>
@@ -144,7 +162,7 @@ export default function TaskForm({ go }) {
           </button>
 
           <div role="img" aria-label="Maya Lin profile" className="w-10 h-10 rounded-full overflow-hidden border border-outline-subtle shrink-0">
-            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCtIZ14baJSEZEPyk97Va83I-Yxzi42IT41QZdjMPA7zvoEeG7sAZjFkcfssfdt5xP_wJV3bZhS6K7zEHn1hGTAWhGYu5SVM56U2Mtn6WKfkPLvQJ0ZgssEJRoKOPXcwOVfTrcfJJB_zhEcG12nHb7cNusvHluek8YKJhpmuT7nHmCEFSQQXplSuqp2UZiml_0SKrISpfUji5J_tmkYfkFgqs_gxo7LYhAJLyjV0BLpyyuqrDx0lF9SqwCr" alt="Maya Lin" className="w-full h-full object-cover" />
+            <span className="flex h-full w-full items-center justify-center bg-[#E4E0FF] font-label text-label-sm text-[#4B418E]">ML</span>
           </div>
         </div>
       </header>
@@ -173,6 +191,7 @@ export default function TaskForm({ go }) {
           {/* Form Card */}
           <section className="xl:col-span-8 bg-light-surface-card rounded-xl border border-outline-subtle shadow-sm p-6 sm:p-8">
             <form onSubmit={handleSubmit(onSubmit)} className="grid grid-cols-1 md:grid-cols-2 gap-6" noValidate>
+              {submitError && <p role="alert" className="md:col-span-2 font-body text-body-sm text-light-error">{submitError}</p>}
               <div className="md:col-span-2">
                 <Field label="Task title" placeholder="e.g., Finalize Q3 onboarding checklist" error={errors.title?.message} {...register("title")} />
               </div>
@@ -206,13 +225,19 @@ export default function TaskForm({ go }) {
                     }`}
                   >
                     <option value="">Select employee</option>
-                    {employees.map((e) => (
-                      <option key={e.name} value={e.name}>{e.name}</option>
+                    {employees.map((employee) => (
+                      <option key={employee._id} value={employee.name}>{employee.name}</option>
                     ))}
                   </select>
                   <span className="material-symbols-outlined text-title-md text-text-muted absolute right-3 pointer-events-none">expand_more</span>
                 </div>
                 {errors.assignedTo && <p className="font-body text-body-sm text-light-error">{errors.assignedTo.message}</p>}
+                {employeeError && <p role="alert" className="font-body text-body-sm text-light-error">{employeeError}</p>}
+                {!employeeError && employees.length === 0 && (
+                  <p className="font-body text-body-sm text-text-muted">
+                    No employees yet. <button type="button" className="underline" onClick={() => go("team")}>Add team members</button>
+                  </p>
+                )}
               </div>
 
               {/* Due date */}
@@ -239,8 +264,8 @@ export default function TaskForm({ go }) {
                 <button type="button" onClick={() => go("dashboard")} className="inline-flex items-center justify-center px-6 py-2.5 rounded-md border border-outline bg-light-surface-card text-deep-teal font-label text-label-lg hover:bg-teal-tint transition-colors duration-150">
                   <span>Cancel</span>
                 </button>
-                <button type="submit" className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm hover:bg-deep-teal transition-colors duration-150">
-                  <span>Create Task</span>
+                <button type="submit" disabled={isSubmitting} className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm hover:bg-deep-teal transition-colors duration-150 disabled:opacity-60">
+                  <span>{isSubmitting ? "Creating..." : "Create Task"}</span>
                 </button>
               </div>
             </form>
@@ -260,7 +285,6 @@ export default function TaskForm({ go }) {
                   <div className="flex items-center gap-2 min-w-0">
                     {assignee ? (
                       <>
-                        <img src={assignee.photo} alt={assignee.name} className="w-7 h-7 rounded-full object-cover" />
                         <span className="font-body text-body-sm text-deep-teal truncate">{assignee.name}</span>
                       </>
                     ) : (

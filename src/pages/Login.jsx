@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
+import BrandMark from "../components/BrandMark";
 import Field from "../components/Field";
+import { loginUser } from "../lib/api";
 
 // Zod schema: the rules for the login form
 const schema = z.object({
@@ -14,7 +17,9 @@ const schema = z.object({
   remember: z.boolean().optional(),
 });
 
-export default function Login({ go }) {
+export default function Login({ go, onAuthenticated }) {
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const {
     register,
     handleSubmit,
@@ -22,8 +27,16 @@ export default function Login({ go }) {
   } = useForm({ resolver: zodResolver(schema) });
 
   // Runs only when every rule is passed
-  const onSubmit = (data) => {
-    console.log(JSON.stringify(data, null, 2));
+  const onSubmit = async ({ email, password }) => {
+    setSubmitError("");
+    setIsSubmitting(true);
+    try {
+      onAuthenticated(await loginUser({ email, password }));
+    } catch (error) {
+      setSubmitError(error.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -34,19 +47,14 @@ export default function Login({ go }) {
     {/* Left Half (hidden on mobile) */}
     <aside className="hidden lg:flex relative overflow-hidden bg-deep-teal text-on-deep-teal flex-col justify-between p-12">
       {/* Background Photo */}
-      <img src="https://lh3.googleusercontent.com/aida/ALJJyrAFEzOFT8Fk4JayA7eo08vl7eAm_7smiMLTreAQ9dbAlq3wr0gsR-HoHj4JKR1iz9hemAUf3ZQPhkfrNnYHx1STJS_ic2PJfTiUZtI8RgN7sjtG_F8usb0-H7eerJW_jtL_D6-_Em4G1imBtDb11bxRVGYpdJz3fPqXCL0-PkuKJIkJPnltDU6uVxJfc2RnXHGKEOIXdAe0IuN6Kuv7BLnyWtpOV01jqs4e8gIG8rjhpfZD2kXXV06PimvHeBI" alt="Focused professional working on a laptop in a bright modern office" className="absolute inset-0 w-full h-full object-cover" />
+      <img src="/images/task-planning.svg" alt="" className="absolute inset-0 w-full h-full object-cover" />
       {/* Deep Teal Gradient Overlay (#0F3D3E to #0F766E) */}
       <div className="absolute inset-0 bg-gradient-to-br from-deep-teal/95 via-deep-teal/85 to-light-primary/80" aria-hidden="true"></div>
 
       {/* Top: White Brand Logo */}
       <div className="relative z-10 flex flex-col gap-10">
         <a href="#" className="inline-flex items-center gap-2.5 w-fit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mint rounded-sm" onClick={(e) => { e.preventDefault(); go("landing"); }}>
-          <span className="relative flex items-center justify-center w-9 h-9 rounded-md bg-light-surface-card/15 border border-light-surface-card/25 text-mint">
-            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 12h4l2.5-6 4 12 2.5-6H21"></path>
-            </svg>
-            <span role="status" aria-label="Live pulse" className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-mint ring-2 ring-deep-teal"></span>
-          </span>
+          <BrandMark />
           <span className="font-headline text-title-lg text-on-deep-teal tracking-tight">PulseWork AI</span>
         </a>
 
@@ -68,7 +76,7 @@ export default function Login({ go }) {
           </p>
           <div className="flex items-center gap-3">
             <div role="img" aria-label="Maya Lin" className="w-10 h-10 rounded-full overflow-hidden border border-light-surface-card/40 shrink-0">
-              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCtIZ14baJSEZEPyk97Va83I-Yxzi42IT41QZdjMPA7zvoEeG7sAZjFkcfssfdt5xP_wJV3bZhS6K7zEHn1hGTAWhGYu5SVM56U2Mtn6WKfkPLvQJ0ZgssEJRoKOPXcwOVfTrcfJJB_zhEcG12nHb7cNusvHluek8YKJhpmuT7nHmCEFSQQXplSuqp2UZiml_0SKrISpfUji5J_tmkYfkFgqs_gxo7LYhAJLyjV0BLpyyuqrDx0lF9SqwCr" alt="Maya Lin headshot" className="w-full h-full object-cover" />
+              <span className="flex h-full w-full items-center justify-center bg-[#E4E0FF] font-label text-label-sm text-[#4B418E]">ML</span>
             </div>
             <div>
               <p className="font-body text-title-md text-on-deep-teal">Maya Lin</p>
@@ -84,12 +92,7 @@ export default function Login({ go }) {
 
       {/* Mobile Brand Header (visible only below lg) */}
       <a href="#" className="lg:hidden inline-flex items-center gap-2.5" onClick={(e) => { e.preventDefault(); go("landing"); }}>
-        <span className="relative flex items-center justify-center w-9 h-9 rounded-md bg-deep-teal text-mint shadow-sm">
-          <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 12h4l2.5-6 4 12 2.5-6H21"></path>
-          </svg>
-          <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-bright-teal ring-2 ring-light-surface"></span>
-        </span>
+        <BrandMark />
         <span className="font-headline text-title-lg text-deep-teal">PulseWork AI</span>
       </a>
 
@@ -105,6 +108,7 @@ export default function Login({ go }) {
         </header>
 
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5" noValidate>
+          {submitError && <p role="alert" className="font-body text-body-sm text-light-error">{submitError}</p>}
           <Field label="Email address" icon="mail" type="email" placeholder="you@example.com" autoComplete="email" error={errors.email?.message} {...register("email")} />
           <Field label="Password" icon="lock" type="password" placeholder="Enter your password" autoComplete="current-password" error={errors.password?.message} {...register("password")} />
 
@@ -116,8 +120,8 @@ export default function Login({ go }) {
             <a href="#" className="font-label text-label-md text-light-primary hover:text-deep-teal transition-colors">Forgot password?</a>
           </div>
 
-          <button type="submit" className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm hover:bg-deep-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bright-teal focus-visible:ring-offset-2 active:scale-[0.99] transition-colors duration-150 ease-out">
-            <span>Log in</span>
+          <button type="submit" disabled={isSubmitting} className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-md bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm hover:bg-deep-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bright-teal focus-visible:ring-offset-2 active:scale-[0.99] transition-colors duration-150 ease-out disabled:opacity-60">
+            <span>{isSubmitting ? "Logging in..." : "Log in"}</span>
           </button>
         </form>
 
