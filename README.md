@@ -1,26 +1,17 @@
-# React + Vite
+# PulseWork AI
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Full-stack task and team management app. The frontend and backend are kept in sibling folders:
 
-Currently, two official plugins are available:
+- [`pulseWork-Ai/`](./pulseWork-Ai/) — React and Vite frontend.
+- [`PulseWork-Ai-Backend/`](./PulseWork-Ai-Backend/) — Express API, MongoDB, and Cloudinary uploads.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+See each folder's README for details.
 
-## React Compiler
+## Run locally
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. In `PulseWork-Ai-Backend`, install dependencies with `npm install`.
+2. Copy `PulseWork-Ai-Backend/.env.example` to `PulseWork-Ai-Backend/.env`, then set your MongoDB URI, a random JWT secret of at least 32 characters, and any Cloudinary credentials you need. Keep `.env` private.
+3. Start the API with `npm run dev` from `PulseWork-Ai-Backend`.
+4. In a separate terminal, install frontend dependencies with `npm install` in `pulseWork-Ai`, then run `npm run dev`.
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
-
-## Run with the backend
-
-1. Install frontend dependencies with `npm install`.
-2. Start MongoDB and the backend using the instructions in [`backend/README.md`](./backend/README.md).
-3. Start this app with `npm run dev` (Vite defaults to `http://localhost:5173`).
-
-The frontend calls `http://localhost:5000/api` by default. To use another backend, set `VITE_API_URL` to its API base URL, including `/api`, then restart Vite. The backend's `CORS_ORIGINS` must include the frontend origin.
-
-Registration and login use the backend auth routes. Authenticated task, employee, admin, and file requests include the returned JWT, which is stored in browser local storage.
+The frontend defaults to `http://localhost:5000/api`; the backend allows the Vite origin at `http://localhost:5173` by default.
