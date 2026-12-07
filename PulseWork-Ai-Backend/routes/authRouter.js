@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
-import { csrfProtect } from "../middleware/csrfProtect.js";
 import authenticate from "../middleware/authMiddleware.js";
 import validate from "../middleware/validate.js";
 import { loginSchema, registerSchema } from "../validators/schemas.js";
@@ -16,9 +15,9 @@ const authLimiter = rateLimit({
 });
 
 authRouter.get("/csrf", getCsrfToken);
-authRouter.post("/register", authLimiter, csrfProtect, validate(registerSchema), register);
-authRouter.post("/login", authLimiter, csrfProtect, validate(loginSchema), login);
-authRouter.post("/logout", authenticate, csrfProtect, logout);
+authRouter.post("/register", authLimiter, validate(registerSchema), register);
+authRouter.post("/login", authLimiter, validate(loginSchema), login);
+authRouter.post("/logout", authenticate, logout);
 authRouter.get("/me", authenticate, getCurrentUser);
 
 export default authRouter;

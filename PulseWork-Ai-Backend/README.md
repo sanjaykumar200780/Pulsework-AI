@@ -15,9 +15,10 @@ The API listens on port 5000 by default. MongoDB database names are never printe
 ## Authentication and request security
 
 - Register and login with `/api/auth/register` and `/api/auth/login`. Public registration always creates a `user`; only the `user` and `admin` roles exist.
-- The signed HS256 JWT is set only in an HTTP-only `token` cookie and expires after 15 minutes. It is not included in JSON.
-- `GET /api/auth/csrf` provides a readable `csrfToken` cookie and its value. Send that value as `x-csrf-token` for every POST, PUT, PATCH, or DELETE request, including login and registration.
-- `POST /api/auth/logout` validates CSRF and clears the token cookie with the same path, SameSite, and Secure options.
+- Login and registration return a signed HS256 JWT in the JSON `token` field; it expires after 15 minutes and contains the account role. Send it as `Authorization: Bearer <token>` on authenticated requests. Roles always come from the account record, not from login input.
+- Logout stores only a SHA-256 hash of the current token in MongoDB until its expiration. A TTL index automatically removes expired revocation records; startup ensures the required indexes exist. Reusing a revoked token returns `401`.
+- Bearer-token requests do not need CSRF protection because browsers do not attach the Authorization header automatically. Login and registration also do not require CSRF. Other legacy cookie-authenticated requests must send the readable `csrfToken` cookie value as `x-csrf-token` on state-changing requests.
+- On logout, the current bearer token is revoked server-side; legacy token cookies are also cleared.
 - Passwords use bcrypt cost `BCRYPT_COST` (default 12, minimum 10), and inputs over 72 UTF-8 bytes are rejected.
 - Login/register are rate-limited. Protected requests reload the active account and its current role from MongoDB.
 - CORS allows only `CORS_ORIGINS`, with credentials enabled. Development defaults include `http://localhost:5173` and `http://127.0.0.1:5173`.
@@ -28,9 +29,9 @@ The API listens on port 5000 by default. MongoDB database names are never printe
 |---|---|---|
 | GET | `/api/health` | Public |
 | GET | `/api/auth/csrf` | Public |
-| POST | `/api/auth/register`, `/api/auth/login` | Public, CSRF + rate limited |
+| POST | `/api/auth/register`, `/api/auth/login` | Public, rate limited |
 | GET | `/api/auth/me` | Authenticated |
-| POST | `/api/auth/logout` | Authenticated, CSRF |
+| POST | `/api/auth/logout` | Authenticated |
 | GET, POST | `/api/tasks` | Authenticated; users see scoped tasks |
 | GET | `/api/tasks/stats` | Authenticated; scoped counts |
 | PATCH, DELETE | `/api/tasks/:id` | Owner, assignee status updates, or admin |

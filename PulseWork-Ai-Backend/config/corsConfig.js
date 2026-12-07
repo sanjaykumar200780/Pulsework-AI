@@ -10,7 +10,7 @@ export function createCorsConfig(origins = getConfig().corsOrigins) {
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "x-csrf-token"],
+    allowedHeaders: ["Authorization", "Content-Type", "x-csrf-token"],
     maxAge: 600,
   });
 }

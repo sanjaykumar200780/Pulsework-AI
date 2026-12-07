@@ -7,6 +7,7 @@ import Team from "./model/Team.js";
 import Task from "./model/Task.js";
 import File from "./model/File.js";
 import Notification from "./model/Notification.js";
+import RevokedToken from "./model/RevokedToken.js";
 import { createCorsConfig } from "./config/corsConfig.js";
 import { getConfig } from "./config/envConfig.js";
 import { isCloudinaryConfigured } from "./config/cloudinaryConfig.js";
@@ -21,7 +22,7 @@ import uploadRouter from "./routes/uploadRouter.js";
 import aiRouter from "./routes/aiRouter.js";
 import notificationRouter from "./routes/notificationRouter.js";
 
-const defaultModels = { User, Employee, Team, Task, File, Notification };
+const defaultModels = { User, Employee, Team, Task, File, Notification, RevokedToken };
 const stateChanging = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export function createApp({ models = defaultModels, services = {} } = {}) {
@@ -37,7 +38,11 @@ export function createApp({ models = defaultModels, services = {} } = {}) {
   app.use(cookieParser());
   app.use(ensureCsrfCookie);
   app.use((req, res, next) => {
-    if (stateChanging.has(req.method)) return csrfProtect(req, res, next);
+    const legacyCookieRequest = req.cookies?.token && !req.get("authorization");
+    const publicAuthRequest = req.path === "/api/auth/login" || req.path === "/api/auth/register";
+    if (stateChanging.has(req.method) && legacyCookieRequest && !publicAuthRequest) {
+      return csrfProtect(req, res, next);
+    }
     return next();
   });
 

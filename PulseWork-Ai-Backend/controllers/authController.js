@@ -1,7 +1,9 @@
 import bcrypt from "bcryptjs";
+import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { getConfig } from "../config/envConfig.js";
-import { cookieOptions, setCsrfCookie } from "../middleware/csrfProtect.js";
+import { cookieOptions } from "../middleware/csrfProtect.js";
+import RevokedToken from "../model/RevokedToken.js";
 import { securityLog } from "../services/securityLog.js";
 
 const userView = (user) => ({
@@ -17,15 +19,13 @@ const tokenOptions = () => ({
   maxAge: 15 * 60 * 1000,
 });
 
-function issueToken(res, user) {
+function issueToken(user) {
   const { jwtSecret } = getConfig();
-  const token = jwt.sign(
+  return jwt.sign(
     { role: user.role },
     jwtSecret,
-    { algorithm: "HS256", subject: String(user._id), expiresIn: "15m" },
+    { algorithm: "HS256", subject: String(user._id), jwtid: randomUUID(), expiresIn: "15m" },
   );
-  res.cookie("token", token, tokenOptions());
-  setCsrfCookie(res);
 }
 
 export async function register(req, res) {
@@ -38,8 +38,8 @@ export async function register(req, res) {
   }
   const passwordHash = await bcrypt.hash(password, getConfig().bcryptCost);
   const user = await User.create({ name, email, passwordHash, role: "user", status: "active" });
-  issueToken(res, user);
-  return res.status(201).json({ user: userView(user) });
+  const token = issueToken(user);
+  return res.status(201).json({ token, user: userView(user) });
 }
 
 export async function login(req, res) {
@@ -53,15 +53,25 @@ export async function login(req, res) {
     securityLog("auth.login.failed", { ip: req.ip });
     return res.status(401).json({ message: "Invalid email or password" });
   }
-  issueToken(res, user);
-  return res.json({ user: userView(user) });
+  const token = issueToken(user);
+  return res.json({ token, user: userView(user) });
 }
 
 export function getCurrentUser(req, res) {
   return res.json({ user: userView(req.user) });
 }
 
-export function logout(req, res) {
+export async function logout(req, res) {
+  const RevokedTokenModel = req.app.locals.models?.RevokedToken || RevokedToken;
+  try {
+    await RevokedTokenModel.updateOne(
+      { tokenHash: req.auth.tokenHash },
+      { $setOnInsert: { expiresAt: req.auth.expiresAt } },
+      { upsert: true },
+    );
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+  }
   res.clearCookie("token", tokenOptions());
   res.clearCookie("csrfToken", { ...cookieOptions(), httpOnly: false });
   return res.json({ message: "Signed out" });

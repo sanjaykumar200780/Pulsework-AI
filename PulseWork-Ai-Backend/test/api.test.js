@@ -1,5 +1,7 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import request from "supertest";
 import { MongoMemoryServer } from "mongodb-memory-server";
@@ -10,6 +12,7 @@ import Employee from "../model/Employee.js";
 import Task from "../model/Task.js";
 import File from "../model/File.js";
 import Notification from "../model/Notification.js";
+import RevokedToken from "../model/RevokedToken.js";
 import { generateDeadlineNotifications } from "../services/notifications.js";
 
 process.env.NODE_ENV = "test";
@@ -26,6 +29,7 @@ before(async () => {
   const uri = mongo.getUri("pulsework_workforce_test");
   assert.match(new URL(uri).pathname, /pulsework_workforce_test$/);
   await connectDB(uri);
+  await RevokedToken.init();
   storage = {
     uploadBuffer: async (buffer, metadata) => ({
       cloudinaryId: `mock/${metadata.filename}`,
@@ -84,10 +88,16 @@ async function register(agent, details = {}) {
   };
 }
 
-async function registerAndSignIn(agent, details) {
+async function registerSession(agent, details) {
   const { request: registration } = await register(agent, details);
   const response = await registration.expect(201);
-  return response.body.user;
+  agent.auth(response.body.token, { type: "bearer" });
+  return { user: response.body.user, token: response.body.token };
+}
+
+async function registerAndSignIn(agent, details) {
+  const { user } = await registerSession(agent, details);
+  return user;
 }
 
 function makePdf(text) {
@@ -112,15 +122,15 @@ function makePdf(text) {
   return Buffer.from(pdf);
 }
 
-test("registration sets an HttpOnly token cookie and never returns a token in JSON", async () => {
+test("registration returns a role-aware token in JSON for bearer authentication", async () => {
   const agent = request.agent(app);
   const { request: registration } = await register(agent);
   const response = await registration.expect(201);
   assert.equal(response.body.user.role, "user");
-  assert.equal(Object.hasOwn(response.body, "token"), false);
-  const cookies = response.headers["set-cookie"];
-  assert.ok(cookies.some((value) => value.startsWith("token=") && /HttpOnly/i.test(value)));
-  assert.ok(cookies.some((value) => value.startsWith("csrfToken=") && !/HttpOnly/i.test(value)));
+  assert.equal(jwt.decode(response.body.token).role, "user");
+  const cookies = response.headers["set-cookie"] || [];
+  assert.equal(cookies.some((value) => value.startsWith("token=")), false);
+  agent.auth(response.body.token, { type: "bearer" });
   await agent.get("/api/auth/me").expect(200);
   const csrfToken = await csrf(agent);
   await agent.post("/api/auth/register")
@@ -133,40 +143,142 @@ test("registration sets an HttpOnly token cookie and never returns a token in JS
     .expect(400);
 });
 
-test("logout clears the token cookie and protected requests reload the current account", async () => {
+test("logout revokes the current token across protected routes", async () => {
   const agent = request.agent(app);
-  const user = await registerAndSignIn(agent);
+  const { user, token: accessToken } = await registerSession(agent);
   await User.updateOne({ _id: user.id }, { role: "admin" });
   await agent.get("/api/admin/users").expect(200);
   await User.updateOne({ _id: user.id }, { status: "disabled" });
   await agent.get("/api/auth/me").expect(401);
 
   await User.updateOne({ _id: user.id }, { status: "active" });
-  const token = await csrf(agent);
-  const response = await agent.post("/api/auth/logout").set("x-csrf-token", token).expect(200);
-  assert.ok(response.headers["set-cookie"].some((value) => value.startsWith("token=") && /expires=/i.test(value)));
-  await agent.get("/api/auth/me").expect(401);
+  await agent.post("/api/auth/logout").expect(200);
+
+  const tokenHash = createHash("sha256").update(accessToken).digest("hex");
+  const revokedToken = await RevokedToken.findOne({ tokenHash }).lean();
+  assert.ok(revokedToken);
+  assert.equal(revokedToken.expiresAt.getTime(), jwt.decode(accessToken).exp * 1000);
+  assert.equal(Object.hasOwn(revokedToken, "token"), false);
+  const indexes = await RevokedToken.collection.indexes();
+  assert.equal(indexes.find((index) => index.key.expiresAt === 1).expireAfterSeconds, 0);
+
+  const protectedRequests = [
+    agent.get("/api/auth/me"),
+    agent.get("/api/tasks?scope=mine"),
+    agent.post("/api/tasks").send({ title: "Revoked request" }),
+    agent.patch("/api/tasks/507f1f77bcf86cd799439011").send({ title: "Revoked request" }),
+    agent.get("/api/employees"),
+    agent.get("/api/uploads"),
+    agent.get("/api/notifications"),
+    agent.get("/api/admin/users"),
+  ];
+  for (const protectedRequest of protectedRequests) {
+    await protectedRequest.expect(401);
+  }
 });
 
-test("state-changing requests reject missing and mismatched CSRF tokens", async () => {
-  const agent = request.agent(app);
-  const token = await csrf(agent);
-  await agent.post("/api/auth/register")
-    .send({ name: "Taylor Example", email: "csrf@example.test", password: "A-safe-password-42" })
+test("logout revokes one session without affecting another account or login", async () => {
+  const email = `sessions-${Math.random()}@example.test`;
+  const credentials = { name: "Session Owner", email, password: "A-safe-password-42" };
+  const firstAgent = request.agent(app);
+  const secondAgent = request.agent(app);
+  const otherAgent = request.agent(app);
+  const { token: firstToken } = await registerSession(firstAgent, credentials);
+  const secondLogin = await request(app).post("/api/auth/login")
+    .send({ email, password: credentials.password })
+    .expect(200);
+  secondAgent.auth(secondLogin.body.token, { type: "bearer" });
+  await registerAndSignIn(otherAgent);
+
+  await firstAgent.post("/api/auth/logout").expect(200);
+  await firstAgent.post("/api/auth/logout").expect(401);
+  await firstAgent.get("/api/auth/me").expect(401);
+  await secondAgent.get("/api/auth/me").expect(200);
+  await otherAgent.get("/api/auth/me").expect(200);
+  assert.notEqual(firstToken, secondLogin.body.token);
+});
+
+test("expired and invalid JWTs are rejected", async () => {
+  const { user } = await registerSession(request.agent(app));
+  const expiredToken = jwt.sign(
+    { role: "user" },
+    process.env.JWT_SECRET,
+    { algorithm: "HS256", subject: user.id, expiresIn: "-1s" },
+  );
+  await request(app).get("/api/auth/me")
+    .set("Authorization", `Bearer ${expiredToken}`)
+    .expect(401);
+  await request(app).get("/api/auth/me")
+    .set("Authorization", "Bearer malformed.token")
+    .expect(401);
+  const invalidSignatureToken = jwt.sign(
+    { role: "user" },
+    "another-secret-that-is-not-the-configured-secret",
+    { algorithm: "HS256", subject: user.id, expiresIn: "15m" },
+  );
+  await request(app).get("/api/auth/me")
+    .set("Authorization", `Bearer ${invalidSignatureToken}`)
+    .expect(401);
+});
+
+test("revocation database failures fail closed on protected endpoints", async () => {
+  const { token } = await registerSession(request.agent(app));
+  const failingApp = createApp({
+    models: {
+      ...app.locals.models,
+      RevokedToken: {
+        exists: async () => {
+          throw new Error("Revocation database unavailable");
+        },
+      },
+    },
+  });
+  const response = await request(failingApp).get("/api/auth/me")
+    .set("Authorization", `Bearer ${token}`)
+    .expect(500);
+  assert.equal(response.body.message, "Internal server error");
+});
+
+test("legacy cookie-authenticated mutations still require a matching CSRF token", async () => {
+  await request(app).post("/api/tasks")
+    .set("Cookie", "token=legacy-token; csrfToken=known-token")
+    .send({ title: "Legacy CSRF test" })
     .expect(403);
-  await agent.post("/api/auth/register")
-    .set("x-csrf-token", `${token}wrong`)
-    .send({ name: "Taylor Example", email: "csrf@example.test", password: "A-safe-password-42" })
+  await request(app).post("/api/tasks")
+    .set("Cookie", "token=legacy-token; csrfToken=known-token")
+    .set("x-csrf-token", "mismatched-token")
+    .send({ title: "Legacy CSRF test" })
     .expect(403);
+});
+
+test("login returns an admin-role JWT without requiring a CSRF token", async () => {
+  const email = `admin-${Math.random()}@example.test`;
+  const password = "A-safe-password-42";
+  await request(app).post("/api/auth/register")
+    .send({ name: "Taylor Example", email, password })
+    .expect(201);
+  await User.updateOne({ email }, { role: "admin" });
+
+  const response = await request(app).post("/api/auth/login")
+    .set("Cookie", "token=stale-cookie-token")
+    .send({ email, password })
+    .expect(200);
+  assert.equal(response.body.user.role, "admin");
+  assert.equal(jwt.decode(response.body.token).role, "admin");
+  await request(app).get("/api/admin/users")
+    .set("Authorization", `Bearer ${response.body.token}`)
+    .expect(200);
 });
 
 test("CORS accepts configured local frontend origins and rejects unknown origins", async () => {
   const allowed = await request(app).options("/api/auth/login")
     .set("Origin", "http://127.0.0.1:5173")
     .set("Access-Control-Request-Method", "POST")
+    .set("Access-Control-Request-Headers", "authorization")
     .expect(204);
   assert.equal(allowed.headers["access-control-allow-credentials"], "true");
   assert.equal(allowed.headers["access-control-allow-origin"], "http://127.0.0.1:5173");
+  assert.match(allowed.headers["access-control-allow-headers"], /authorization/i);
   await request(app).get("/api/health")
     .set("Origin", "https://untrusted.example")
     .expect(403);

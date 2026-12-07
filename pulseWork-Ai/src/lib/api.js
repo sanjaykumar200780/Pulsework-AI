@@ -1,5 +1,12 @@
 const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/$/, "");
 let unauthorizedHandler = () => {};
+let authToken = sessionStorage.getItem("pulsework_token");
+
+function setAuthToken(token) {
+  authToken = token;
+  if (token) sessionStorage.setItem("pulsework_token", token);
+  else sessionStorage.removeItem("pulsework_token");
+}
 
 export function setUnauthorizedHandler(handler) {
   unauthorizedHandler = handler;
@@ -15,12 +22,14 @@ export async function request(path, options = {}) {
   const headers = new Headers(init.headers || {});
   const method = (init.method || "GET").toUpperCase();
   const isForm = init.body instanceof FormData;
+  const isPublicAuth = path === "/auth/login" || path === "/auth/register";
 
   if (init.body && !isForm && typeof init.body !== "string") {
     headers.set("Content-Type", "application/json");
     init.body = JSON.stringify(init.body);
   }
-  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+  if (auth && authToken) headers.set("Authorization", `Bearer ${authToken}`);
+  if (!authToken && !isPublicAuth && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
     const csrf = csrfToken();
     if (csrf) headers.set("x-csrf-token", csrf);
   }
@@ -37,6 +46,7 @@ export async function request(path, options = {}) {
   }
 
   if (response.status === 401 && auth) {
+    setAuthToken(null);
     unauthorizedHandler();
   }
 
@@ -72,10 +82,24 @@ export async function download(path, filename) {
 }
 
 export const api = {
-  login: (credentials) => request("/auth/login", { method: "POST", body: credentials, auth: false }),
-  register: (details) => request("/auth/register", { method: "POST", body: details, auth: false }),
+  login: async (credentials) => {
+    const result = await request("/auth/login", { method: "POST", body: credentials, auth: false });
+    setAuthToken(result.token);
+    return result;
+  },
+  register: async (details) => {
+    const result = await request("/auth/register", { method: "POST", body: details, auth: false });
+    setAuthToken(result.token);
+    return result;
+  },
   me: async () => (await request("/auth/me")).user,
-  logout: () => request("/auth/logout", { method: "POST" }),
+  logout: async () => {
+    try {
+      return await request("/auth/logout", { method: "POST" });
+    } finally {
+      setAuthToken(null);
+    }
+  },
   tasks: async () => {
     const data = await request("/tasks");
     if (!Array.isArray(data.tasks)) throw new Error("The API returned an invalid task list.");

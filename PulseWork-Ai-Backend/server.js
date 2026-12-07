@@ -8,6 +8,7 @@ import { generateDeadlineNotifications } from "./services/notifications.js";
 async function start() {
   const config = validateEnvironment();
   await connectDB(config.mongodbUri);
+  await app.locals.models.RevokedToken.init();
   const server = createServer(app);
   server.listen(config.port, () => {
     console.info(`API listening on port ${config.port}`);
