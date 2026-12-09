@@ -63,6 +63,7 @@ export async function request(path, options = {}) {
       ...init,
       headers,
       credentials: "include",
+      signal: init.signal || AbortSignal.timeout(60000),
     });
   } catch {
     throw new Error("Unable to reach the API. Check your connection and backend URL.");

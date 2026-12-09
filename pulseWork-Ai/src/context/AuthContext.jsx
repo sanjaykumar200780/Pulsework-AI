@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, setUnauthorizedHandler } from "../lib/api.js";
+import { api, getAuthToken, setUnauthorizedHandler } from "../lib/api.js";
 import { AuthContext } from "./authContext.js";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(true);
+  const [checking, setChecking] = useState(() => Boolean(getAuthToken()));
 
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
+    if (!getAuthToken()) {
+      setChecking(false);
+      return () => setUnauthorizedHandler(() => {});
+    }
     api.me()
       .then(setUser)
       .catch(() => setUser(null))
