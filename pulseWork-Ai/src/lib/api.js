@@ -1,6 +1,11 @@
-const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/$/, "");
+const defaultApiUrl = `${window.location.protocol}//${window.location.hostname}:5000/api`;
+const API_URL = (import.meta.env.VITE_API_URL || defaultApiUrl).replace(/\/$/, "");
 let unauthorizedHandler = () => {};
 let authToken = sessionStorage.getItem("pulsework_token");
+
+export function getAuthToken() {
+  return authToken;
+}
 
 function setAuthToken(token) {
   authToken = token;
@@ -17,6 +22,25 @@ function csrfToken() {
   return entry ? decodeURIComponent(entry.slice("csrfToken=".length)) : null;
 }
 
+async function getCsrfToken() {
+  const token = csrfToken();
+  if (token) return token;
+
+  let response;
+  try {
+    response = await fetch(`${API_URL}/auth/csrf`, { credentials: "include" });
+  } catch {
+    throw new Error("Unable to reach the API. Check your connection and backend URL.");
+  }
+  if (!response.ok) throw new Error(`Unable to obtain CSRF token (${response.status})`);
+
+  const body = await response.json();
+  if (typeof body.csrfToken !== "string" || !body.csrfToken) {
+    throw new Error("The API did not return a CSRF token.");
+  }
+  return body.csrfToken;
+}
+
 export async function request(path, options = {}) {
   const { auth = true, ...init } = options;
   const headers = new Headers(init.headers || {});
@@ -30,8 +54,7 @@ export async function request(path, options = {}) {
   }
   if (auth && authToken) headers.set("Authorization", `Bearer ${authToken}`);
   if (!authToken && !isPublicAuth && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-    const csrf = csrfToken();
-    if (csrf) headers.set("x-csrf-token", csrf);
+    headers.set("x-csrf-token", await getCsrfToken());
   }
 
   let response;
@@ -82,6 +105,7 @@ export async function download(path, filename) {
 }
 
 export const api = {
+  health: () => request("/health", { auth: false }),
   login: async (credentials) => {
     const result = await request("/auth/login", { method: "POST", body: credentials, auth: false });
     setAuthToken(result.token);
@@ -106,8 +130,8 @@ export const api = {
     return data.tasks;
   },
   stats: () => request("/tasks/stats"),
-  createTask: (task) => request("/tasks", { method: "POST", body: task }),
-  updateTask: (id, task) => request(`/tasks/${id}`, { method: "PATCH", body: task }),
+  createTask: async (task) => (await request("/tasks", { method: "POST", body: task })).task,
+  updateTask: async (id, task) => (await request(`/tasks/${id}`, { method: "PATCH", body: task })).task,
   deleteTask: (id) => request(`/tasks/${id}`, { method: "DELETE" }),
   employees: async () => {
     const data = await request("/employees");
@@ -117,10 +141,41 @@ export const api = {
   createEmployee: (employee) => request("/employees", { method: "POST", body: employee }),
   updateEmployee: (id, employee) => request(`/employees/${id}`, { method: "PATCH", body: employee }),
   deleteEmployee: (id) => request(`/employees/${id}`, { method: "DELETE" }),
-  users: () => request("/admin/users"),
-  updateRole: (id, role) => request(`/admin/users/${id}/role`, { method: "PATCH", body: { role } }),
-  files: () => request("/uploads"),
+  users: async () => {
+    const data = await request("/admin/users");
+    if (!Array.isArray(data.users)) throw new Error("The API returned an invalid user list.");
+    return data.users;
+  },
+  updateRole: async (id, role) => (await request(`/admin/users/${id}/role`, { method: "PATCH", body: { role } })).user,
+  updateUserStatus: async (id, status) => (await request(`/admin/users/${id}/status`, { method: "PATCH", body: { status } })).user,
+  teams: async () => {
+    const data = await request("/teams");
+    if (!Array.isArray(data.teams)) throw new Error("The API returned an invalid team list.");
+    return data.teams;
+  },
+  availableTeamUsers: async (teamId) => {
+    const query = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+    const data = await request(`/teams/available-users${query}`);
+    if (!Array.isArray(data.users)) throw new Error("The API returned an invalid available user list.");
+    return data.users;
+  },
+  createTeam: async (team) => (await request("/teams", { method: "POST", body: team })).team,
+  updateTeam: async (id, team) => (await request(`/teams/${id}`, { method: "PATCH", body: team })).team,
+  deleteTeam: (id) => request(`/teams/${id}`, { method: "DELETE" }),
+  describeTask: async (details) => (await request("/ai/task-description", { method: "POST", body: details })).draft,
+  planProject: async (formData) => (await request("/ai/project-plan", { method: "POST", body: formData })).plan,
+  files: async () => {
+    const data = await request("/uploads");
+    if (!Array.isArray(data.files)) throw new Error("The API returned an invalid file list.");
+    return data.files;
+  },
   upload: (formData) => request("/uploads", { method: "POST", body: formData }),
   deleteFile: (id) => request(`/uploads/${id}`, { method: "DELETE" }),
   downloadFile: (id, filename) => download(`/uploads/${id}/download`, filename),
+  notifications: async () => {
+    const data = await request("/notifications");
+    if (!Array.isArray(data.notifications)) throw new Error("The API returned an invalid notification list.");
+    return data.notifications;
+  },
+  markNotificationRead: async (id) => (await request(`/notifications/${id}/read`, { method: "PATCH" })).notification,
 };

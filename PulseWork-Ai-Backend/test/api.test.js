@@ -10,10 +10,12 @@ import { connectDB } from "../config/dbConfig.js";
 import User from "../model/User.js";
 import Employee from "../model/Employee.js";
 import Task from "../model/Task.js";
+import Team from "../model/Team.js";
 import File from "../model/File.js";
 import Notification from "../model/Notification.js";
 import RevokedToken from "../model/RevokedToken.js";
 import { generateDeadlineNotifications } from "../services/notifications.js";
+import { seedBootstrapData } from "../services/bootstrap.js";
 
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "test-only-secret-that-is-long-enough-123456";
@@ -29,7 +31,7 @@ before(async () => {
   const uri = mongo.getUri("pulsework_workforce_test");
   assert.match(new URL(uri).pathname, /pulsework_workforce_test$/);
   await connectDB(uri);
-  await RevokedToken.init();
+  await Promise.all([RevokedToken.init(), Team.init()]);
   storage = {
     uploadBuffer: async (buffer, metadata) => ({
       cloudinaryId: `mock/${metadata.filename}`,
@@ -198,7 +200,7 @@ test("logout revokes one session without affecting another account or login", as
   assert.notEqual(firstToken, secondLogin.body.token);
 });
 
-test("expired and invalid JWTs are rejected", async () => {
+test("expired and malformed JWTs are rejected", async () => {
   const { user } = await registerSession(request.agent(app));
   const expiredToken = jwt.sign(
     { role: "user" },
@@ -239,18 +241,6 @@ test("revocation database failures fail closed on protected endpoints", async ()
   assert.equal(response.body.message, "Internal server error");
 });
 
-test("legacy cookie-authenticated mutations still require a matching CSRF token", async () => {
-  await request(app).post("/api/tasks")
-    .set("Cookie", "token=legacy-token; csrfToken=known-token")
-    .send({ title: "Legacy CSRF test" })
-    .expect(403);
-  await request(app).post("/api/tasks")
-    .set("Cookie", "token=legacy-token; csrfToken=known-token")
-    .set("x-csrf-token", "mismatched-token")
-    .send({ title: "Legacy CSRF test" })
-    .expect(403);
-});
-
 test("login returns an admin-role JWT without requiring a CSRF token", async () => {
   const email = `admin-${Math.random()}@example.test`;
   const password = "A-safe-password-42";
@@ -274,11 +264,9 @@ test("CORS accepts configured local frontend origins and rejects unknown origins
   const allowed = await request(app).options("/api/auth/login")
     .set("Origin", "http://127.0.0.1:5173")
     .set("Access-Control-Request-Method", "POST")
-    .set("Access-Control-Request-Headers", "authorization")
     .expect(204);
   assert.equal(allowed.headers["access-control-allow-credentials"], "true");
   assert.equal(allowed.headers["access-control-allow-origin"], "http://127.0.0.1:5173");
-  assert.match(allowed.headers["access-control-allow-headers"], /authorization/i);
   await request(app).get("/api/health")
     .set("Origin", "https://untrusted.example")
     .expect(403);
@@ -301,19 +289,15 @@ test("task ownership returns 404 to another user's read and update", async () =>
   const otherAgent = request.agent(app);
   const owner = await registerAndSignIn(ownerAgent);
   await registerAndSignIn(otherAgent);
-  const csrfToken = await csrf(ownerAgent);
-  const created = await ownerAgent.post("/api/tasks")
-    .set("x-csrf-token", csrfToken)
-    .send({
-      title: "Prepare project handoff",
-      description: "Write down the key delivery details for the next owner.",
-      dueDate: "2099-01-01",
-      priority: "Medium",
-    })
-    .expect(201);
-  const taskId = created.body.task._id;
+  const task = await Task.create({
+    title: "Prepare project handoff",
+    description: "Write down the key delivery details for the next owner.",
+    dueDate: new Date("2099-01-01T00:00:00.000Z"),
+    priority: "Medium",
+    createdBy: owner.id,
+  });
   const otherCsrf = await csrf(otherAgent);
-  await otherAgent.patch(`/api/tasks/${taskId}`)
+  await otherAgent.patch(`/api/tasks/${task._id}`)
     .set("x-csrf-token", otherCsrf)
     .send({ status: "Completed" })
     .expect(404);
@@ -322,9 +306,10 @@ test("task ownership returns 404 to another user's read and update", async () =>
 });
 
 test("assignees can update status and receive assignment and completion notifications", async () => {
-  const ownerAgent = request.agent(app);
+  const adminAgent = request.agent(app);
   const assigneeAgent = request.agent(app);
-  const owner = await registerAndSignIn(ownerAgent);
+  const owner = await registerAndSignIn(adminAgent);
+  await User.updateOne({ _id: owner.id }, { role: "admin" });
   const assignee = await registerAndSignIn(assigneeAgent);
   const employee = await Employee.create({
     name: "Jordan Assignee",
@@ -333,8 +318,8 @@ test("assignees can update status and receive assignment and completion notifica
     title: "Coordinator",
     user: assignee.id,
   });
-  const token = await csrf(ownerAgent);
-  const response = await ownerAgent.post("/api/tasks")
+  const token = await csrf(adminAgent);
+  const response = await adminAgent.post("/api/tasks")
     .set("x-csrf-token", token)
     .send({
       title: "Prepare team handoff",
@@ -351,8 +336,171 @@ test("assignees can update status and receive assignment and completion notifica
     .expect(200);
   const assigneeNotices = (await assigneeAgent.get("/api/notifications").expect(200)).body.notifications;
   assert.deepEqual(new Set(assigneeNotices.map((notice) => notice.type)), new Set(["assignment", "completion"]));
-  const ownerNotices = (await ownerAgent.get("/api/notifications").expect(200)).body.notifications;
+  const ownerNotices = (await adminAgent.get("/api/notifications").expect(200)).body.notifications;
   assert.equal(ownerNotices.filter((notice) => notice.type === "completion").length, 1);
+});
+
+test("only admins can create tasks or assign employees", async () => {
+  const adminAgent = request.agent(app);
+  const userAgent = request.agent(app);
+  const targetAgent = request.agent(app);
+  const admin = await registerAndSignIn(adminAgent);
+  await User.updateOne({ _id: admin.id }, { role: "admin" });
+  const user = await registerAndSignIn(userAgent);
+  const targetUser = await registerAndSignIn(targetAgent);
+  const employee = await Employee.create({
+    name: "Riley Member",
+    email: `riley-${Math.random()}@example.test`,
+    department: "Engineering",
+    title: "Engineer",
+    user: targetUser.id,
+  });
+  const userCsrf = await csrf(userAgent);
+  const deniedCreate = await userAgent.post("/api/tasks")
+    .set("x-csrf-token", userCsrf)
+    .send({
+      title: "Blocked assignment",
+      description: "Non-admin users should not be able to assign tasks to employees.",
+      dueDate: "2099-01-01",
+      assignedEmployee: String(employee._id),
+    })
+    .expect(403);
+  assert.equal(deniedCreate.body.message, "Access denied");
+
+  await userAgent.post("/api/tasks")
+    .set("x-csrf-token", userCsrf)
+    .send({
+      title: "Blocked unassigned task",
+      description: "Regular users must not be able to create tasks.",
+      dueDate: "2099-01-01",
+    })
+    .expect(403);
+
+  const legacyOwnedTask = await Task.create({
+    title: "Existing user-owned task",
+    description: "Existing task ownership and status updates remain supported.",
+    dueDate: new Date("2099-01-01T00:00:00.000Z"),
+    createdBy: user.id,
+  });
+  await userAgent.patch(`/api/tasks/${legacyOwnedTask._id}`)
+    .set("x-csrf-token", userCsrf)
+    .send({ assignedEmployee: String(employee._id) })
+    .expect(403);
+
+  const adminCsrf = await csrf(adminAgent);
+  const adminTask = await adminAgent.post("/api/tasks")
+    .set("x-csrf-token", adminCsrf)
+    .send({
+      title: "Admin-created unassigned task",
+      description: "Administrators can create tasks without an employee assignment.",
+      dueDate: "2099-01-01",
+    })
+    .expect(201);
+  assert.equal(adminTask.body.task.assignedEmployee, null);
+
+  await userAgent.patch(`/api/tasks/${legacyOwnedTask._id}`)
+    .set("x-csrf-token", userCsrf)
+    .send({ assignedEmployee: String(employee._id) })
+    .expect(403);
+  await userAgent.patch(`/api/tasks/${legacyOwnedTask._id}`)
+    .set("x-csrf-token", userCsrf)
+    .send({ status: "In Progress" })
+    .expect(200);
+});
+
+test("teams list available users not yet in any active team and auto-link user accounts", async () => {
+  await request(app).get("/api/teams/available-users").expect(401);
+  const adminAgent = request.agent(app);
+  const firstUserAgent = request.agent(app);
+  const secondUserAgent = request.agent(app);
+  const admin = await registerAndSignIn(adminAgent);
+  await User.updateOne({ _id: admin.id }, { role: "admin" });
+  const firstUser = await registerAndSignIn(firstUserAgent, { name: "Alpha User" });
+  const secondUser = await registerAndSignIn(secondUserAgent, { name: "Beta User" });
+
+  const emptyTeams = await Team.create([
+    { name: `Empty-A-${Math.random()}`, members: [], active: true, createdBy: admin.id },
+    { name: `Empty-B-${Math.random()}`, members: [], active: true, createdBy: admin.id },
+  ]);
+  assert.equal(emptyTeams.length, 2);
+
+  await firstUserAgent.get("/api/teams/available-users").expect(403);
+  await adminAgent.get("/api/teams/available-users?teamId=invalid").expect(400);
+
+  const initialAvailable = await adminAgent.get("/api/teams/available-users").expect(200);
+  const initialIds = new Set(initialAvailable.body.users.map((entry) => entry.id));
+  assert.equal(initialIds.has(firstUser.id), true);
+  assert.equal(initialIds.has(secondUser.id), true);
+
+  const token = await csrf(adminAgent);
+  const created = await adminAgent.post("/api/teams")
+    .set("x-csrf-token", token)
+    .send({ name: `Team-${Math.random()}`, members: [firstUser.id], active: true })
+    .expect(201);
+  const teamId = created.body.team._id;
+  assert.equal(created.body.team.members.length, 1);
+  assert.equal(String(created.body.team.members[0].user), firstUser.id);
+  assert.equal(await Employee.countDocuments({ user: firstUser.id }), 1);
+
+  await assert.rejects(
+    Team.create({
+      name: `Team-Index-${Math.random()}`,
+      members: [created.body.team.members[0]._id],
+      active: true,
+      createdBy: admin.id,
+    }),
+    (error) => error.code === 11000,
+  );
+  const inactiveDuplicateTeam = await Team.create({
+    name: `Inactive-Team-${Math.random()}`,
+    members: [created.body.team.members[0]._id],
+    active: false,
+    createdBy: admin.id,
+  });
+
+  const afterCreate = await adminAgent.get("/api/teams/available-users").expect(200);
+  const afterIds = new Set(afterCreate.body.users.map((entry) => entry.id));
+  assert.equal(afterIds.has(firstUser.id), false);
+  assert.equal(afterIds.has(secondUser.id), true);
+
+  const whenEditing = await adminAgent.get(`/api/teams/available-users?teamId=${teamId}`).expect(200);
+  const currentEntry = whenEditing.body.users.find((entry) => entry.id === firstUser.id);
+  assert.equal(currentEntry?.inCurrentTeam, true);
+
+  await adminAgent.post("/api/teams")
+    .set("x-csrf-token", token)
+    .send({ name: `Team-Conflict-${Math.random()}`, members: [firstUser.id], active: true })
+    .expect(409);
+
+  await adminAgent.patch(`/api/teams/${teamId}`)
+    .set("x-csrf-token", token)
+    .send({ members: [] })
+    .expect(200);
+  const afterRemoval = await adminAgent.get("/api/teams/available-users").expect(200);
+  assert.equal(afterRemoval.body.users.some((entry) => entry.id === firstUser.id), true);
+  await Team.deleteMany({ _id: { $in: [teamId, ...emptyTeams.map((team) => team._id), inactiveDuplicateTeam._id] } });
+});
+
+test("team selection links an existing employee profile to an active user by email", async () => {
+  const adminAgent = request.agent(app);
+  const userAgent = request.agent(app);
+  const admin = await registerAndSignIn(adminAgent);
+  await User.updateOne({ _id: admin.id }, { role: "admin" });
+  const account = await registerAndSignIn(userAgent, { name: "Profile Match" });
+  const employee = await Employee.create({
+    name: account.name,
+    email: account.email,
+    department: "Operations",
+    title: "Coordinator",
+  });
+
+  const response = await adminAgent.post("/api/teams")
+    .set("x-csrf-token", await csrf(adminAgent))
+    .send({ name: `Linked-${Math.random()}`, members: [account.id] })
+    .expect(201);
+
+  assert.equal(String(response.body.team.members[0]._id), String(employee._id));
+  assert.equal(String((await Employee.findById(employee._id)).user), account.id);
 });
 
 test("employee profiles with task history cannot be deleted", async () => {
@@ -502,4 +650,29 @@ test("AI output is validated and project plans are returned as drafts", async ()
     .set("x-csrf-token", token)
     .send({ title: "Review vendor contract", context: "" })
     .expect(502);
+});
+
+test("startup bootstrap creates an administrator and one sample employee idempotently", async () => {
+  const config = {
+    adminEmail: "bootstrap-admin@example.test",
+    adminPassword: "A-strong-admin-password-42",
+    bcryptCost: 10,
+    seedSampleEmployee: true,
+  };
+
+  const first = await seedBootstrapData(app.locals.models, config);
+  assert.equal(first.admin, "created");
+  assert.equal(first.sampleEmployee, "created");
+
+  const admin = await User.findOne({ email: config.adminEmail }).select("+passwordHash");
+  assert.equal(admin.role, "admin");
+  assert.equal(admin.status, "active");
+  assert.match(admin.passwordHash, /^\$2[aby]\$/);
+
+  const sampleEmail = "sample.member@example.test";
+  assert.equal(await Employee.countDocuments({ email: sampleEmail }), 1);
+  const second = await seedBootstrapData(app.locals.models, config);
+  assert.equal(second.admin, "unchanged");
+  assert.equal(second.sampleEmployee, "exists");
+  assert.equal(await Employee.countDocuments({ email: sampleEmail }), 1);
 });

@@ -8,5 +8,13 @@ const teamSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 teamSchema.index({ name: 1, createdBy: 1 }, { unique: true });
+teamSchema.index(
+  { members: 1 },
+  {
+    name: "unique_active_team_members",
+    unique: true,
+    partialFilterExpression: { active: true, "members.0": { $exists: true } },
+  },
+);
 
 export default mongoose.models.Team || mongoose.model("Team", teamSchema);

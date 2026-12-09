@@ -18,6 +18,9 @@ export async function createEmployee(req, res) {
   if (body.user) {
     const linkedUser = await validateLinkedUser(User, body.user);
     if (!linkedUser) return res.status(400).json({ message: "Employee must link to an active user account" });
+    if (await Employee.exists({ user: body.user })) {
+      return res.status(409).json({ message: "This user account is already linked to an employee profile" });
+    }
   }
   const employee = await Employee.create(body);
   return res.status(201).json({ employee });
@@ -31,6 +34,9 @@ export async function updateEmployee(req, res) {
   if (Object.hasOwn(body, "user") && body.user) {
     const linkedUser = await validateLinkedUser(User, body.user);
     if (!linkedUser) return res.status(400).json({ message: "Employee must link to an active user account" });
+    if (await Employee.exists({ user: body.user, _id: { $ne: employee._id } })) {
+      return res.status(409).json({ message: "This user account is already linked to an employee profile" });
+    }
   }
   Object.assign(employee, body);
   await employee.save();

@@ -10,7 +10,10 @@ import Notification from "./model/Notification.js";
 import RevokedToken from "./model/RevokedToken.js";
 import { createCorsConfig } from "./config/corsConfig.js";
 import { getConfig } from "./config/envConfig.js";
+import defaultLogger from "./config/logger.js";
 import { isCloudinaryConfigured } from "./config/cloudinaryConfig.js";
+import { noRealtime } from "./services/realtime.js";
+import requestLogger from "./middleware/requestLogger.js";
 import { ensureCsrfCookie, csrfProtect } from "./middleware/csrfProtect.js";
 import { errorHandler, notFound } from "./middleware/errorMiddleware.js";
 import authRouter from "./routes/authRouter.js";
@@ -29,10 +32,11 @@ export function createApp({ models = defaultModels, services = {} } = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.locals.models = models;
-  app.locals.services = services;
+  app.locals.services = { realtime: noRealtime, logger: defaultLogger, ...services };
 
+  app.use(requestLogger);
   app.use(helmet());
-  app.use(createCorsConfig());
+  app.use(createCorsConfig(undefined, () => app.locals.services?.logger));
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false, limit: "1mb" }));
   app.use(cookieParser());

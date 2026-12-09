@@ -9,7 +9,7 @@ Responsive React/Vite workspace for the PulseWork API. The UI follows the suppli
 3. Run `npm run dev`, then open the Vite URL (normally `http://localhost:5173`).
 4. Run `npm run lint` and `npm run build` to validate the frontend.
 
-Browser requests include credentials and send `x-csrf-token` when a readable `csrfToken` cookie is present. The API described in `PulseWork-Ai-Backend/README.md` currently uses a bearer token in its login/register JSON response instead. The frontend keeps that bearer token in memory only; it is never written to localStorage or sessionStorage.
+Browser requests include credentials and send `x-csrf-token` when a readable `csrfToken` cookie is present. Authentication uses the backend's HTTP-only `token` cookie; the frontend never stores JWTs in browser storage.
 
 ## Supported API routes
 
@@ -18,25 +18,33 @@ The client uses only the backend's documented routes:
 | Method | Route | Frontend feature |
 |---|---|---|
 | POST | `/auth/register`, `/auth/login` | Account creation and sign-in |
-| GET | `/auth/me` | Attempt session restoration |
-| GET, POST | `/tasks` | List and create tasks |
+| GET | `/auth/me` | Restore the current session |
+| POST | `/auth/logout` | Sign out |
+| GET | `/tasks` | List tasks visible to the signed-in user |
+| POST | `/tasks` | Admin-only task creation |
 | GET | `/tasks/stats` | Dashboard counts |
 | PATCH, DELETE | `/tasks/:id` | Edit, status update, and delete |
+| GET | `/teams` | List visible teams |
+| GET | `/teams/available-users?teamId=:id` | Admin team-member picker |
+| POST | `/teams` | Admin create team |
+| PATCH, DELETE | `/teams/:id` | Admin manage team |
 | GET | `/employees` | Employee directory and task assignment options |
 | POST, PATCH, DELETE | `/employees`, `/employees/:id` | Admin employee profile management |
 | GET | `/admin/users` | Admin user list |
 | PATCH | `/admin/users/:id/role` | Set a login role to `user` or `admin` |
+| POST | `/ai/task-description` | Generate a task-description draft |
+| POST | `/ai/project-plan` | Generate a project-plan draft |
 | GET, POST | `/uploads` | List and upload files |
 | GET | `/uploads/:id/download` | Authenticated download proxy |
 | DELETE | `/uploads/:id` | Delete an upload |
+| GET | `/notifications` | List current user's notifications |
+| PATCH | `/notifications/:id/read` | Mark a notification read |
 
-Task fields and enum values match the backend validators (`title`, `description`, `assignedTo`, `priority`, `status`, and `dueDate`). Statuses are `To Do`, `In Progress`, and `Done`.
+Task fields and enum values match the backend validators. Statuses are `Pending`, `In Progress`, and `Completed`.
+Team membership is managed by admins; active login accounts are linked to employee profiles when added. Only admins can create tasks or assign/reassign employees, enforced by the backend. Non-admin users can still review visible tasks and make permitted status updates. AI-generated plans remain drafts; only admins can save them as tasks.
 
-## Known backend/API gaps
+## Integration notes
 
-- The documented backend returns a bearer JWT in JSON, has no logout route, and does not issue the `token`/`csrfToken` cookies requested by the frontend requirements. The UI keeps the bearer token in memory and attempts `GET /auth/me` at startup, but a page reload cannot restore the session until the backend supports secure cookie authentication. Signing out clears the in-memory token.
-- There are no AI or notification routes in the documented API. The planner explains that generation is unavailable, and the dashboard labels notifications unavailable; the frontend does not guess endpoint names or fabricate generated content.
-- Employee routes only support name, email, department, and title. They do not expose active state or linked user accounts. The employee editor reflects this, and task assignment uses the employee ID accepted by the current task schema.
-- The backend currently permits employee deletion and does not document a history-aware deactivation flow. The UI warns before deletion rather than presenting it as deactivation.
-
-The frontend does not confirm MongoDB, Cloudinary, or Gemini connectivity; those integrations must be validated against locally configured backend services.
+- File contents are stored through Cloudinary. Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in the backend's local `.env` before uploading; never put these credentials in frontend configuration.
+- AI planning uses the backend's optional Gemini integration. Generated plans remain drafts until a user explicitly saves tasks.
+- Employee profiles are separate from login accounts and their `user`/`admin` roles.

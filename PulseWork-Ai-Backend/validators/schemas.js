@@ -94,6 +94,10 @@ export const teamUpdateSchema = z.object({
   body: teamSchema.shape.body.partial().refine((value) => Object.keys(value).length > 0, "Provide at least one field to update"),
 });
 
+export const availableTeamUsersQuerySchema = z.object({
+  query: z.object({ teamId: objectId.optional() }).strict(),
+});
+
 export const aiDescriptionSchema = z.object({
   body: z.object({
     title: z.string().trim().min(3).max(160),

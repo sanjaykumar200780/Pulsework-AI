@@ -1,7 +1,6 @@
 export const permissions = Object.freeze({
   user: Object.freeze([
     "tasks:read",
-    "tasks:create",
     "tasks:update_own",
     "tasks:delete_own",
     "employees:read",
@@ -13,6 +12,7 @@ export const permissions = Object.freeze({
   admin: Object.freeze([
     "tasks:read",
     "tasks:create",
+    "tasks:assign",
     "tasks:manage_all",
     "employees:read",
     "employees:manage",

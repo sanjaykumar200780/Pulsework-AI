@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { cloudinary, configureCloudinary, isCloudinaryConfigured } from "../config/cloudinaryConfig.js";
 
+function storageNotConfiguredError() {
+  const error = new Error("File storage is not configured");
+  error.statusCode = 503;
+  error.publicMessage = "File storage is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in the backend .env file.";
+  return error;
+}
+
 export async function uploadBuffer(buffer, { filename, mimeType }) {
-  if (!isCloudinaryConfigured()) {
-    const error = new Error("File storage is not configured");
-    error.statusCode = 503;
-    throw error;
-  }
+  if (!isCloudinaryConfigured()) throw storageNotConfiguredError();
   configureCloudinary();
   const resourceType = mimeType.startsWith("image/") ? "image" : "raw";
   return new Promise((resolve, reject) => {
@@ -31,11 +34,7 @@ export async function uploadBuffer(buffer, { filename, mimeType }) {
 }
 
 export async function deleteStoredFile(cloudinaryId, resourceType) {
-  if (!isCloudinaryConfigured()) {
-    const error = new Error("File storage is not configured");
-    error.statusCode = 503;
-    throw error;
-  }
+  if (!isCloudinaryConfigured()) throw storageNotConfiguredError();
   configureCloudinary();
   await cloudinary.uploader.destroy(cloudinaryId, { resource_type: resourceType });
 }

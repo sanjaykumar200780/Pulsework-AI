@@ -1,21 +1,32 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, CalendarDays, Check, Circle, Clock3, Plus, TrendingUp } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api.js";
 import { EmptyState, ErrorNotice, Loading } from "../components/Feedback.jsx";
+import { useAuth } from "../context/useAuth.js";
+import { useRealtimeEvent } from "../context/useRealtime.js";
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const localToday = () => new Date().toLocaleDateString("en-CA");
+const addDays = (days) => {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.toLocaleDateString("en-CA");
+};
 const statusClass = (status) => status === "Completed" ? "status-done" : status === "In Progress" ? "status-progress" : "status-todo";
 const dueDay = (date) => date ? String(date).slice(0, 10) : "";
 const dateLabel = (date) => date ? new Date(`${dueDay(date)}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "No date";
 
 export default function DashboardPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [tasks, setTasks] = useState([]);
   const [stats, setStats] = useState(null);
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("All tasks");
+  const debounceRef = useRef(null);
+  const mountedRef = useRef(true);
 
   async function load() {
     setLoading(true);
@@ -31,14 +42,42 @@ export default function DashboardPage() {
       setLoading(false);
     }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    load();
+    return () => {
+      mountedRef.current = false;
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
+
+  const scheduleRefresh = useCallback(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      Promise.all([api.tasks(), api.stats(), api.employees()])
+        .then(([taskData, statData, people]) => {
+          if (!mountedRef.current) return;
+          setTasks(taskData);
+          setStats(statData);
+          setEmployees(people);
+          setError("");
+        })
+        .catch((failure) => {
+          if (mountedRef.current) setError(failure.message);
+        });
+    }, 300);
+  }, []);
+
+  useRealtimeEvent("task:created", scheduleRefresh);
+  useRealtimeEvent("task:updated", scheduleRefresh);
+  useRealtimeEvent("task:deleted", scheduleRefresh);
 
   const filtered = useMemo(() => {
     const list = tasks.filter((task) => filter === "All tasks" || task.status === filter);
     return [...list].sort((a, b) => (a.dueDate || "").localeCompare(b.dueDate || "")).slice(0, 5);
   }, [tasks, filter]);
-  const inFlight = tasks.filter((task) => task.status !== "Completed" && dueDay(task.dueDate) >= TODAY);
-  const dueSoon = inFlight.filter((task) => dueDay(task.dueDate) <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+  const inFlight = tasks.filter((task) => task.status !== "Completed" && dueDay(task.dueDate) >= localToday());
+  const dueSoon = inFlight.filter((task) => dueDay(task.dueDate) <= addDays(7));
   const workload = employees.map((employee) => ({
     employee,
     count: tasks.filter((task) => String(task.assignedEmployee?._id || task.assignedEmployee || "") === String(employee._id)).length,
@@ -48,7 +87,7 @@ export default function DashboardPage() {
   return <div className="page-stack">
     <section className="welcome-row">
       <div><span className="eyebrow">YOUR WORKSPACE · {new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }).toUpperCase()}</span><h2 className="page-title">A good day to make progress.</h2><p className="page-subtitle">A clear view of what’s moving and what needs your attention.</p></div>
-      <Link to="/tasks/new" className="button button-primary"><Plus size={17} /> New task</Link>
+      {isAdmin && <Link to="/tasks/new" className="button button-primary"><Plus size={17} /> New task</Link>}
     </section>
     <ErrorNotice error={error} onRetry={load} />
     <div className="metrics-grid">
@@ -64,7 +103,7 @@ export default function DashboardPage() {
           {["All tasks", "Pending", "In Progress"].map((item) => <button key={item} className={filter === item ? "selected" : ""} onClick={() => setFilter(item)}>{item}</button>)}
         </div>
         {filtered.length ? <div className="task-preview-list">{filtered.map((task) => <TaskPreview key={task._id} task={task} />)}</div>
-          : <EmptyState title="Nothing here yet" action={<Link className="text-button" to="/tasks/new">Create your first task <ArrowRight size={14} /></Link>}>Try another filter or add a new task.</EmptyState>}
+          : <EmptyState title="Nothing here yet" action={isAdmin && <Link className="text-button" to="/tasks/new">Create your first task <ArrowRight size={14} /></Link>}>{isAdmin ? "Try another filter or add a new task." : "Tasks assigned to you or your teams will appear here."}</EmptyState>}
       </section>
       <div className="side-panels">
         <section className="panel deadline-panel">
@@ -77,7 +116,6 @@ export default function DashboardPage() {
         </section>
       </div>
     </div>
-    <div className="notice notice-info"><span className="notice-symbol">i</span><span>Notifications aren’t available in the current API. This dashboard shows tasks and deadlines from your account instead.</span></div>
   </div>;
 }
 

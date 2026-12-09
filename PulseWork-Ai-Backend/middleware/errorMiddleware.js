@@ -1,6 +1,8 @@
 import { ZodError } from "zod";
 import multer from "multer";
 import mongoose from "mongoose";
+import defaultLogger from "../config/logger.js";
+import { stripQuery } from "../services/logSanitizer.js";
 
 export function notFound(req, res) {
   res.status(404).json({ message: "Route not found" });
@@ -30,6 +32,15 @@ export function errorHandler(error, req, res, next) {
   if (error.message === "Origin is not allowed by CORS") {
     return res.status(403).json({ message: "Origin is not allowed" });
   }
-  console.error("Unhandled API error", { name: error.name, method: req.method, path: req.path });
+  const logger = req.app?.locals?.services?.logger || defaultLogger;
+  logger.error("Unhandled API error", {
+    name: error.name,
+    message: error.message,
+    stack: error.stack,
+    requestId: req.id,
+    method: req.method,
+    path: stripQuery(req.originalUrl || req.url),
+    userId: req.user?._id ? String(req.user._id) : undefined,
+  });
   return res.status(500).json({ message: "Internal server error" });
 }

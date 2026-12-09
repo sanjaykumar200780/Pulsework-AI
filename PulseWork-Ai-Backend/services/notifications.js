@@ -1,19 +1,30 @@
+import { noRealtime } from "./realtime.js";
+
 const startOfDay = (date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 const uniqueUsers = (users) => [...new Map(users.filter(Boolean).map((user) => [String(user._id || user), user])).values()];
 
-async function insertNotification(Notification, notification) {
+async function insertNotification(Notification, notification, realtime = noRealtime) {
   try {
-    await Notification.updateOne(
+    const result = await Notification.updateOne(
       { user: notification.user, eventKey: notification.eventKey },
       { $setOnInsert: notification },
       { upsert: true },
     );
+    if (!result?.upsertedCount) return false;
+    const created = result.upsertedId
+      ? await Notification.findById(result.upsertedId).lean()
+      : await Notification.findOne({ user: notification.user, eventKey: notification.eventKey }).lean();
+    if (created) {
+      realtime.emitToUser(notification.user, "notification:new", created);
+    }
+    return true;
   } catch (error) {
     if (error?.code !== 11000) throw error;
+    return false;
   }
 }
 
-export async function notifyAssignment({ Task, Employee, Notification }, task) {
+export async function notifyAssignment({ Task, Employee, Notification }, task, realtime = noRealtime) {
   if (!task.assignedEmployee) return;
   const employee = await Employee.findById(task.assignedEmployee).select("user active");
   if (!employee?.active || !employee.user || String(employee.user) === String(task.createdBy)) return;
@@ -24,10 +35,10 @@ export async function notifyAssignment({ Task, Employee, Notification }, task) {
     eventKey: `assignment:${task._id}`,
     title: "A task was assigned to you",
     message: task.title,
-  });
+  }, realtime);
 }
 
-export async function notifyCompletion({ Employee, Notification }, task) {
+export async function notifyCompletion({ Employee, Notification }, task, realtime = noRealtime) {
   const recipients = [task.createdBy];
   if (task.assignedEmployee) {
     const employee = await Employee.findById(task.assignedEmployee).select("user active");
@@ -40,10 +51,10 @@ export async function notifyCompletion({ Employee, Notification }, task) {
     eventKey: `completion:${task._id}`,
     title: "A task was completed",
     message: task.title,
-  })));
+  }, realtime)));
 }
 
-export async function generateDeadlineNotifications({ Task, Employee, Notification }, now = new Date()) {
+export async function generateDeadlineNotifications({ Task, Employee, Notification }, now = new Date(), realtime = noRealtime) {
   const today = startOfDay(now);
   const tomorrow = new Date(today.getTime() + 86400000);
   const soon = await Task.find({
@@ -70,7 +81,7 @@ export async function generateDeadlineNotifications({ Task, Employee, Notificati
         eventKey: `${type}:${task._id}:${eventDay}`,
         title: type === "overdue" ? "A task is overdue" : "A task is due soon",
         message: task.title,
-      })));
+      }, realtime)));
     }));
   }
   return { upcoming: soon.length, overdue: overdue.length };

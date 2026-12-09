@@ -8,6 +8,7 @@ import { EmployeesPage, UsersPage } from "./pages/AdminPages.jsx";
 import FilesPage from "./pages/FilesPage.jsx";
 import PlannerPage from "./pages/PlannerPage.jsx";
 import TasksPage, { TaskEditorPage } from "./pages/TasksPage.jsx";
+import TeamsPage from "./pages/TeamsPage.jsx";
 
 function Protected({ children, admin = false }) {
   const { user, checking } = useAuth();
@@ -32,8 +33,9 @@ export default function App() {
       <Route index element={<DashboardPage />} />
       <Route path="tasks" element={<TasksPage />} />
       <Route path="tasks/:taskId/edit" element={<TaskEditorPage />} />
-      <Route path="tasks/new" element={<TaskEditorPage />} />
+      <Route path="tasks/new" element={<Protected admin><TaskEditorPage /></Protected>} />
       <Route path="employees" element={<EmployeesPage />} />
+      <Route path="teams" element={<TeamsPage />} />
       <Route path="users" element={<Protected admin><UsersPage /></Protected>} />
       <Route path="planner" element={<PlannerPage />} />
       <Route path="files" element={<FilesPage />} />
