@@ -17,7 +17,7 @@ export function getConfig() {
     adminPassword: process.env.ADMIN_PASSWORD || "",
     seedSampleEmployee: nodeEnv !== "production",
     corsOrigins: (process.env.CORS_ORIGINS || "http://localhost:5173,http://127.0.0.1:5173")
-      .split(",").map((origin) => origin.trim()).filter(Boolean),
+      .split(",").map((origin) => origin.trim().replace(/\/+$/, "")).filter(Boolean),
     uploadMaxBytes,
     geminiApiKey: process.env.GEMINI_API_KEY || "",
     geminiModel: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",

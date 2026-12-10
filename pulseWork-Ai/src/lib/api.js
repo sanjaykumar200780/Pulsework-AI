@@ -1,7 +1,19 @@
+const isLocalHost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
 const defaultApiUrl = `${window.location.protocol}//${window.location.hostname}:5000/api`;
-const API_URL = (import.meta.env.VITE_API_URL || defaultApiUrl).replace(/\/$/, "");
+const configuredApiUrl = (import.meta.env.VITE_API_URL || "").trim().replace(/\/$/, "");
+const API_URL = (configuredApiUrl || defaultApiUrl).replace(/\/$/, "");
 let unauthorizedHandler = () => {};
 let authToken = sessionStorage.getItem("pulsework_token");
+
+function fetchErrorMessage(error) {
+  if (!configuredApiUrl && !isLocalHost) {
+    return "Backend URL is not configured (VITE_API_URL is missing in the frontend deployment).";
+  }
+  if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+    return "The API timed out while starting up. Please wait a moment and try again.";
+  }
+  return "Unable to reach the API. Check your connection, backend URL, and CORS settings.";
+}
 
 export function getAuthToken() {
   return authToken;
@@ -28,9 +40,12 @@ async function getCsrfToken() {
 
   let response;
   try {
-    response = await fetch(`${API_URL}/auth/csrf`, { credentials: "include" });
-  } catch {
-    throw new Error("Unable to reach the API. Check your connection and backend URL.");
+    response = await fetch(`${API_URL}/auth/csrf`, {
+      credentials: "include",
+      signal: AbortSignal.timeout(60000),
+    });
+  } catch (error) {
+    throw new Error(fetchErrorMessage(error));
   }
   if (!response.ok) throw new Error(`Unable to obtain CSRF token (${response.status})`);
 
@@ -65,8 +80,8 @@ export async function request(path, options = {}) {
       credentials: "include",
       signal: init.signal || AbortSignal.timeout(60000),
     });
-  } catch {
-    throw new Error("Unable to reach the API. Check your connection and backend URL.");
+  } catch (error) {
+    throw new Error(fetchErrorMessage(error));
   }
 
   if (response.status === 401 && auth) {
