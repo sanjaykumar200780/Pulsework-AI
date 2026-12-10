@@ -1,0 +1,100 @@
+name: PulseWork AI CI Pipeline
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend-tests:
+    name: Backend Tests & Syntax Check
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: PulseWork-Ai-Backend
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: PulseWork-Ai-Backend/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Syntax Check
+        run: npm run check
+
+      - name: Run Backend Tests
+        run: npm test
+
+  frontend-checks:
+    name: Frontend Lint & Build
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: pulseWork-Ai
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pulseWork-Ai/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Build Production Bundle
+        run: npm run build
+
+  security-scan:
+    name: Snyk Vulnerability Scan
+    runs-on: ubuntu-latest
+    needs: backend-tests
+
+    defaults:
+      run:
+        working-directory: PulseWork-Ai-Backend
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: PulseWork-Ai-Backend/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Install Snyk CLI
+        run: npm install -g snyk
+
+      - name: Run Snyk Security Scan
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          if [ -z "$SNYK_TOKEN" ]; then
+            echo "::warning::SNYK_TOKEN secret is not set; skipping Snyk scan."
+            exit 0
+          fi
+          snyk test --severity-threshold=high
