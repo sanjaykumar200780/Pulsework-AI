@@ -6,6 +6,7 @@ import mongoose from "mongoose";
 import request from "supertest";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { createApp } from "../app.js";
+import { createOriginValidator } from "../config/corsConfig.js";
 import { connectDB } from "../config/dbConfig.js";
 import User from "../model/User.js";
 import Employee from "../model/Employee.js";
@@ -270,6 +271,14 @@ test("CORS accepts configured local frontend origins and rejects unknown origins
   await request(app).get("/api/health")
     .set("Origin", "https://untrusted.example")
     .expect(403);
+
+  const checkOrigin = (origin, configured) => new Promise((resolve) => {
+    createOriginValidator(configured)(origin, (err, ok) => resolve(Boolean(!err && ok)));
+  });
+  assert.equal(await checkOrigin("https://pulsework-ai-beta.vercel.app", ["https://pulsework-ai-beta.vercel.app/"]), true);
+  assert.equal(await checkOrigin("https://pulsework-ai-git-main-sanjay-1359.vercel.app", ["https://pulsework-ai-*.vercel.app"]), true);
+  assert.equal(await checkOrigin("https://evil.example.com", ["https://pulsework-ai-*.vercel.app"]), false);
+  assert.equal(await checkOrigin("https://pulsework-ai-a.evil.vercel.app", ["https://pulsework-ai-*.vercel.app"]), false);
 });
 
 test("login failures are generic and protected admin routes deny users", async () => {
