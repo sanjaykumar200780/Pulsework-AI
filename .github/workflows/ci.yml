@@ -1,10 +1,11 @@
-name: PulseWork AI CI Pipeline
+name: PulseWork AI CI/CD Pipeline
 
 on:
   push:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  workflow_dispatch:
 
 jobs:
   backend-tests:
@@ -66,7 +67,7 @@ jobs:
   security-scan:
     name: Snyk Vulnerability Scan
     runs-on: ubuntu-latest
-    needs: backend-tests
+    needs: [backend-tests, frontend-checks]
 
     defaults:
       run:
@@ -98,3 +99,45 @@ jobs:
             exit 0
           fi
           snyk test --severity-threshold=high
+
+  docker-build:
+    name: Docker Image Build Verification
+    runs-on: ubuntu-latest
+    needs: [backend-tests, frontend-checks]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Build Backend Docker Image
+        run: docker build -t pulsework-ai-backend:ci ./PulseWork-Ai-Backend
+
+      - name: Build Frontend Docker Image
+        run: docker build -t pulsework-ai-frontend:ci ./pulseWork-Ai
+
+  deploy:
+    name: Deploy to Render & Vercel
+    runs-on: ubuntu-latest
+    needs: [backend-tests, frontend-checks, security-scan, docker-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Trigger Render Backend Deploy
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK_URL not set; skipping Render deploy hook."
+            exit 0
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+
+      - name: Trigger Vercel Frontend Deploy
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$VERCEL_DEPLOY_HOOK_URL" ]; then
+            echo "::notice::VERCEL_DEPLOY_HOOK_URL not set; skipping Vercel deploy hook."
+            exit 0
+          fi
+          curl -fsS -X POST "$VERCEL_DEPLOY_HOOK_URL"
